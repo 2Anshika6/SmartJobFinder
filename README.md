@@ -1,64 +1,72 @@
-# Job Finder
+# JobFit
 
-A Spring Boot REST API for browsing and managing job listings.
+A job intelligence engine. It reads a tracker of target companies, collects their engineering openings, extracts
+the skills each job description requires, and scores your resume against them, with an ATS check before and after
+tailoring. It never invents skills. The full design is in [docs/PLAN.md](docs/PLAN.md).
 
-## Tech stack
+## Repository layout
 
-- Java 21
-- Spring Boot 3.3.5
-- Spring Web, Spring Data JPA, Bean Validation
-- PostgreSQL
-- Lombok
-- Maven
+```
+backend/     Spring Boot 3.3 · Java 21 · Maven        REST API, pipeline, scoring
+ai-service/  Python 3.11 · FastAPI                    JD extraction, resume parsing, ATS scan
+frontend/    React 19 · TypeScript · Vite             UI
+infra/       docker compose: Postgres 16, Kafka (KRaft), Redis 7, LocalStack, Kafka UI
+docs/        PLAN.md
+```
+
+## Prerequisites
+
+JDK 21, Maven 3.9+, Python 3.11+, Node 20.19+, Docker Desktop.
 
 ## Getting started
 
-### Prerequisites
-
-- JDK 21+
-- Maven 3.9+ (or use the included `mvnw` wrapper, if present)
-- A running PostgreSQL instance
-
-### Configuration
-
-The app reads its datasource settings from environment variables (see
-`src/main/resources/application.yml`), with local defaults:
-
-| Variable      | Default     |
-|---------------|-------------|
-| `DB_HOST`     | `localhost` |
-| `DB_PORT`     | `5432`      |
-| `DB_NAME`     | `jobfinder` |
-| `DB_USERNAME` | `postgres`  |
-| `DB_PASSWORD` | `postgres`  |
-| `PORT`        | `8080`      |
-
-### Run
+### 1. Infrastructure
 
 ```bash
+cp infra/.env.example infra/.env        # then set DB_PASSWORD and REDIS_PASSWORD
+cd infra
+docker compose up -d                    # postgres + kafka + redis
+docker compose --profile tools up -d    # + Kafka UI on http://localhost:8081
+docker compose --profile s3 up -d       # + LocalStack S3 on :4566
+```
+
+All ports bind to `127.0.0.1`. `infra/.env` is gitignored, and the backend and AI service both read it, so each
+credential is set in exactly one place. Real environment variables take precedence over it.
+
+### 2. Backend (port 8080)
+
+```bash
+cd backend
 mvn spring-boot:run
+mvn test                 # uses in-memory H2 and needs no Docker
 ```
 
-### Test
-
-Tests run against an in-memory H2 database, so no external DB is required:
+### 3. AI service (port 8000)
 
 ```bash
-mvn test
+cd ai-service
+py -3.11 -m venv .venv
+.venv\Scripts\activate                  # macOS/Linux: source .venv/bin/activate
+pip install -e ".[dev]"
+uvicorn app.main:app --reload
+pytest && ruff check . && mypy app
 ```
 
-### Build
+### 4. Frontend (port 5173)
 
 ```bash
-mvn clean package
+cd frontend
+npm install
+npm run dev              # /api is proxied to the backend on :8080
+npm run build
 ```
 
 ## API
 
-| Method | Path            | Description       |
-|--------|-----------------|--------------------|
-| GET    | `/api/jobs`     | List all jobs      |
-| GET    | `/api/jobs/{id}`| Get a job by id    |
-| POST   | `/api/jobs`     | Create a job       |
-| PUT    | `/api/jobs/{id}`| Update a job       |
-| DELETE | `/api/jobs/{id}`| Delete a job       |
+| Method | Path             | Description     |
+|--------|------------------|-----------------|
+| GET    | `/api/jobs`      | List all jobs   |
+| GET    | `/api/jobs/{id}` | Get a job by id |
+| POST   | `/api/jobs`      | Create a job    |
+| PUT    | `/api/jobs/{id}` | Update a job    |
+| DELETE | `/api/jobs/{id}` | Delete a job    |
