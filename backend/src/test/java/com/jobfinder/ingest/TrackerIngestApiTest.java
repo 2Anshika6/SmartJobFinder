@@ -76,7 +76,7 @@ class TrackerIngestApiTest {
                 .andExpect(jsonPath("$.updated").value(0))
                 .andExpect(jsonPath("$.unchanged").value(3));
 
-        assertThat(companies.count()).isEqualTo(3);
+        assertThat(companies.findByNameIgnoreCase("Postman")).isEmpty();
         assertThat(runs.findTop20ByOrderByStartedAtDesc().get(0).getStatus()).isEqualTo(PipelineRunStatus.SUCCEEDED);
     }
 
@@ -97,7 +97,8 @@ class TrackerIngestApiTest {
                 .andExpect(jsonPath("$.updated").value(1))
                 .andExpect(jsonPath("$.unchanged").value(2));
 
-        assertThat(companies.count()).isEqualTo(4);
+        assertThat(companies.findByNameIgnoreCase("postman")).isPresent();
+        assertThat(companies.findByNameIgnoreCase("razorpay")).get().extracting(c -> c.getTier()).isEqualTo("Tier 1");
     }
 
     @Test

@@ -43,10 +43,26 @@ public class CareerSource {
 
     private String apiEndpoint;
 
+    /** Vendor-side identifier: board slug for Greenhouse/Lever/Ashby, "tenant/wdN/site" for Workday. */
+    private String boardToken;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private ScrapeStrategy scrapeStrategy;
 
+    /** Only APPROVED sources are ever scraped. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private ReviewStatus reviewStatus = ReviewStatus.PENDING;
+
+    /** How sure automatic resolution was; null for sources entered by hand. */
+    @Enumerated(EnumType.STRING)
+    private Confidence confidence;
+
+    /** Human-readable reason this candidate was proposed, shown during review. */
+    private String evidence;
+
+    /** When a human approved it. */
     private Instant verifiedAt;
 
     private Instant lastOkAt;

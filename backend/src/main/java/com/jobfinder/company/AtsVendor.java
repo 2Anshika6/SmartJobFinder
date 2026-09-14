@@ -10,6 +10,7 @@ public enum AtsVendor {
     SUCCESSFACTORS,
     ORACLE,
     EIGHTFOLD,
+    DARWINBOX,
     CUSTOM,
     UNKNOWN
 }

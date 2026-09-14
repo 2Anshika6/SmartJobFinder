@@ -35,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** The guarantees the event pipeline will rely on, proven against the real schema. Each test rolls back. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(TestcontainersConfiguration.class)
+@Import(PostgresTestConfiguration.class)
 class SchemaConstraintsTest {
 
     @Autowired CompanyRepository companies;
@@ -61,7 +61,7 @@ class SchemaConstraintsTest {
         jobs.saveAndFlush(job(company("Acme"), "SRE", "Run Kubernetes."));
         jobs.saveAndFlush(job(company("Globex"), "SRE", "Run Kubernetes."));
 
-        assertThat(jobs.count()).isEqualTo(2);
+        assertThat(jobs.findByOpenTrueOrderByLastSeenAtDesc()).filteredOn(j -> j.getTitle().equals("SRE")).hasSize(2);
     }
 
     @Test
@@ -115,7 +115,9 @@ class SchemaConstraintsTest {
         outbox.saveAllAndFlush(List.of(first, published, third));
         em.clear();
 
-        List<OutboxEvent> pending = outbox.findTop100ByPublishedAtIsNullOrderByIdAsc();
+        // Filtered to this test's rows: the database is shared with other test contexts.
+        List<OutboxEvent> pending = outbox.findTop100ByPublishedAtIsNullOrderByIdAsc().stream()
+                .filter(e -> e.getAggregateType().equals("schema-test")).toList();
         assertThat(pending).extracting(OutboxEvent::getAggregateId).containsExactly("1", "3");
         assertThat(pending.get(0).getPayloadJson()).contains("\"companyId\"");
         assertThat(pending.get(0).getEventId()).isNotNull();
@@ -138,9 +140,9 @@ class SchemaConstraintsTest {
 
     private static OutboxEvent outboxEvent(String aggregateId) {
         OutboxEvent e = new OutboxEvent();
-        e.setAggregateType("company");
+        e.setAggregateType("schema-test");
         e.setAggregateId(aggregateId);
-        e.setTopic("jobs.discovered");
+        e.setTopic("schema.test.unused");
         e.setEventKey(aggregateId);
         e.setPayloadJson("{\"schemaVersion\": 1, \"companyId\": " + aggregateId + "}");
         return e;

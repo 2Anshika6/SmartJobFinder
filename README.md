@@ -63,10 +63,18 @@ npm run build
 
 ## API
 
-| Method | Path             | Description     |
-|--------|------------------|-----------------|
-| GET    | `/api/jobs`      | List all jobs   |
-| GET    | `/api/jobs/{id}` | Get a job by id |
-| POST   | `/api/jobs`      | Create a job    |
-| PUT    | `/api/jobs/{id}` | Update a job    |
-| DELETE | `/api/jobs/{id}` | Delete a job    |
+| Method | Path                                  | Description                                                      |
+|--------|---------------------------------------|------------------------------------------------------------------|
+| POST   | `/api/ingest/tracker`                 | Import companies from the tracker (configured path or upload)    |
+| GET    | `/api/companies`                      | List companies                                                   |
+| POST   | `/api/companies`                      | Add a company by hand                                            |
+| POST   | `/api/career-sources/resolve`         | Start portal resolution in the background (202 + run id)         |
+| GET    | `/api/career-sources?status=PENDING`  | Candidates awaiting review                                       |
+| POST   | `/api/career-sources/{id}/approve`    | Approve a candidate (optionally override `scrapeStrategy`)       |
+| POST   | `/api/career-sources/{id}/reject`     | Reject a candidate                                               |
+| POST   | `/api/career-sources`                 | Add an approved source by hand                                   |
+| GET    | `/api/career-sources/coverage`        | Companies with approved, pending-only, or no source              |
+| GET    | `/api/pipeline-runs/{id}`             | Status and stats of a background run                             |
+| GET    | `/api/jobs`                           | List open jobs                                                   |
+| GET    | `/api/jobs/{id}`                      | Job detail with extracted skills                                 |
+| POST   | `/api/jobs`                           | Add a job by hand (idempotent on JD content)                     |

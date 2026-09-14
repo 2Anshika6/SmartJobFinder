@@ -2,7 +2,9 @@ package com.jobfinder.ingest;
 
 import com.jobfinder.company.Company;
 import com.jobfinder.company.CompanyRepository;
+import com.jobfinder.config.CacheConfig;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +30,7 @@ public class TrackerImporter {
     private final CompanyRepository companyRepository;
 
     @Transactional
+    @CacheEvict(cacheNames = CacheConfig.COMPANIES, allEntries = true)
     public Stats upsert(List<TrackerRow> rows) {
         Map<String, Company> existing = companyRepository.findAll().stream()
                 .collect(Collectors.toMap(c -> key(c.getName()), Function.identity(), (a, b) -> a));
