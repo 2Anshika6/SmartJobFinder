@@ -1,6 +1,9 @@
 package com.jobfinder.company;
 
+import com.jobfinder.config.CacheConfig;
 import jakarta.validation.Valid;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +41,7 @@ public class CompanyController {
 
     @GetMapping
     @Transactional(readOnly = true)
+    @Cacheable(CacheConfig.COMPANIES)
     public List<CompanyResponse> list() {
         return companyRepository.findAllByOrderByNameAsc().stream().map(CompanyResponse::from).toList();
     }
@@ -45,6 +49,7 @@ public class CompanyController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
+    @CacheEvict(cacheNames = CacheConfig.COMPANIES, allEntries = true)
     public CompanyResponse create(@Valid @RequestBody CompanyRequest request) {
         Company company = new Company();
         company.setName(request.name().strip());

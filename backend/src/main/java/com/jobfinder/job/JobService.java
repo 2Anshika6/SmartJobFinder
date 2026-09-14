@@ -7,8 +7,11 @@ import com.jobfinder.job.JobDtos.CreateJobResult;
 import com.jobfinder.job.JobDtos.JobDetail;
 import com.jobfinder.job.JobDtos.JobSummary;
 import com.jobfinder.job.JobDtos.SkillView;
+import com.jobfinder.config.CacheConfig;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +27,7 @@ public class JobService {
     private final JobTechRepository jobTechRepository;
     private final CompanyRepository companyRepository;
 
+    @Cacheable(CacheConfig.JOBS_OPEN)
     public List<JobSummary> listOpen() {
         return jobRepository.findByOpenTrueOrderByLastSeenAtDesc().stream().map(JobSummary::from).toList();
     }
@@ -34,6 +38,7 @@ public class JobService {
 
     /** Idempotent on (company, JD content): re-submitting the same description returns the existing job. */
     @Transactional
+    @CacheEvict(cacheNames = CacheConfig.JOBS_OPEN, allEntries = true)
     public CreateJobResult createManual(CreateJobRequest request) {
         if (request.minYoe() != null && request.maxYoe() != null && request.minYoe() > request.maxYoe()) {
             throw new IllegalArgumentException("minYoe must not exceed maxYoe");

@@ -12,7 +12,8 @@ spring:
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:jobfinder}
     username: ${DB_USERNAME:jobfit}
-    password: ${DB_PASSWORD}
+    # Empty default so the app still boots where .env is absent (CI, Testcontainers); a real DB then rejects it.
+    password: ${DB_PASSWORD:}
     driver-class-name: org.postgresql.Driver
 
   # Flyway owns the schema (src/main/resources/db/migration). Hibernate only checks that entities match it,
@@ -30,6 +31,43 @@ spring:
           time_zone: UTC
     open-in-view: false
 
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      # acks=all + idempotence: a broker retry can never write the same record twice or reorder a key.
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        delivery.timeout.ms: 30000
+    consumer:
+      # Offsets are committed by the container only after the listener returns, i.e. after the DB commit.
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      isolation-level: read_committed
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # Values stay raw strings and are parsed inside the listener, so a malformed payload becomes a
+      # classifiable exception that goes to the DLQ instead of crashing the consumer loop.
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      max-poll-records: 50
+    listener:
+      ack-mode: record
+      concurrency: 3
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
+      # Redis holds caches, locks and counters only; no Spring Data repositories live there.
+      repositories:
+        enabled: false
+
+  cache:
+    type: redis
+
   servlet:
     multipart:
       max-file-size: 5MB
@@ -42,3 +80,18 @@ jobfit:
   tracker:
     # Read-only input. The importer copies it to a temp file first and never writes to it.
     path: ${JOBFIT_TRACKER_PATH:${user.home}/Desktop/job_search_tracker.xlsx}
+  kafka:
+    replication-factor: 1
+    retry:
+      # 3 attempts: immediate, +5 min, +1 h. Then the DLQ.
+      attempts: 3
+      initial-delay-ms: 300000
+      multiplier: 12
+      max-delay-ms: 3600000
+  outbox:
+    relay:
+      poll-interval-ms: 500
+      batch-size: 100
+      send-timeout-ms: 10000
+  cache:
+    ttl: 10m

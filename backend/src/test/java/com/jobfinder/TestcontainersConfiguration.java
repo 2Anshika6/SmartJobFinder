@@ -3,20 +3,29 @@ package com.jobfinder;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.testcontainers.containers.GenericContainer;
 
 /**
- * Real Postgres, same image as infra/docker-compose.yml. Tests use the main application.yml unchanged (there is
- * deliberately no src/test/resources/application.yml, which would replace it), so ddl-auto=validate is exercised. Spring caches the context, so every test class that
- * imports this shares one container per run.
+ * Full infrastructure for {@code @SpringBootTest}: Postgres, Kafka, Redis (see {@link SharedContainers}). Tests use
+ * the main application.yml unchanged (there is deliberately no src/test/resources/application.yml, which would
+ * replace it), so ddl-auto=validate and the Kafka client settings are exercised as in production.
  */
 @TestConfiguration(proxyBeanMethods = false)
+@Import(PostgresTestConfiguration.class)
 public class TestcontainersConfiguration {
 
-    @Bean
-    @ServiceConnection
-    PostgreSQLContainer<?> postgresContainer() {
-        return new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"));
+    /** A plain container has no {@code @ServiceConnection} support, so the bootstrap address is set as a property. */
+    @Bean(destroyMethod = "")
+    GenericContainer<?> kafkaContainer(DynamicPropertyRegistry properties) {
+        properties.add("spring.kafka.bootstrap-servers", SharedContainers::kafkaBootstrapServers);
+        return SharedContainers.KAFKA;
+    }
+
+    @Bean(destroyMethod = "")
+    @ServiceConnection(name = "redis")
+    GenericContainer<?> redisContainer() {
+        return SharedContainers.REDIS;
     }
 }
