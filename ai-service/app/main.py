@@ -4,6 +4,7 @@ from pydantic import Field
 from app.extract import CamelModel, ExtractionResult, extract
 from app.resume_parse import ParsedResume, ParseUrlRequest, download, parse_resume
 from app.settings import settings
+from app.tailor import TailorRequest, TailorResult, tailor_resume
 
 app = FastAPI(title="JobFit AI service", version="0.1.0")
 
@@ -34,3 +35,14 @@ def parse_resume_from_url(request: ParseUrlRequest) -> ParsedResume:
         return parse_resume(data, content_type=content_type, filename=request.filename)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@app.post("/resume/tailor")
+def tailor(request: TailorRequest) -> TailorResult:
+    """Phase 9. `request.resume_url` is a presigned S3 GET for the master .docx. Returns PASSED with the
+    tailored file (base64) or REJECTED with the claim-guard violations and no file — Java never persists or
+    offers a rejected variant for download."""
+    try:
+        return tailor_resume(request)
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e

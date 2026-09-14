@@ -16,4 +16,15 @@ public final class ResumeDtos {
                     m.getParsedText(), m.getParsedJson(), m.getUploadedAt());
         }
     }
+
+    public record ResumeVariantView(Long id, Long masterId, Long jobId, String model, String promptVersion,
+                                    Map<String, Object> diffJson, ClaimGuardStatus claimGuardStatus,
+                                    boolean downloadable, Instant createdAt) {
+
+        static ResumeVariantView from(ResumeVariant v) {
+            return new ResumeVariantView(v.getId(), v.getMaster().getId(), v.getJob().getId(), v.getModel(),
+                    v.getPromptVersion(), v.getDiffJson(), v.getClaimGuardStatus(),
+                    v.getClaimGuardStatus() == ClaimGuardStatus.PASSED && v.getS3Key() != null, v.getCreatedAt());
+        }
+    }
 }

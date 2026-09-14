@@ -19,8 +19,11 @@ import java.time.Duration;
  */
 public final class SharedContainers {
 
+    // Default max_connections (100) gets tight once a dozen-plus @SpringBootTest classes each open their own
+    // Hikari pool against this one shared container over the course of a full suite run.
     public static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"));
+            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
+                    .withCommand("postgres", "-c", "max_connections=300");
 
     @SuppressWarnings("resource")
     public static final GenericContainer<?> REDIS =

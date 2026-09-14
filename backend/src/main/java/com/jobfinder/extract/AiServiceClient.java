@@ -1,12 +1,14 @@
 package com.jobfinder.extract;
 
 import com.jobfinder.resume.ResumeParseResponse;
+import com.jobfinder.resume.TailorResponse;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
+import java.util.List;
 
 /**
  * The only place this backend talks HTTP to the ai-service. Deliberately synchronous, and deliberately lets any
@@ -21,6 +23,10 @@ public class AiServiceClient {
     }
 
     private record ParseUrlRequest(String url, String contentType, String filename) {
+    }
+
+    private record TailorRequest(String jdText, String resumeUrl, List<String> requiredSkills,
+                                 List<String> preferredSkills, List<String> approvedSkills) {
     }
 
     private final RestClient client;
@@ -47,6 +53,16 @@ public class AiServiceClient {
                 .body(new ParseUrlRequest(url, contentType, filename))
                 .retrieve()
                 .body(ResumeParseResponse.class);
+    }
+
+    /** {@code resumeUrl} is a presigned S3 GET for the master .docx; this method never sees an AWS credential. */
+    public TailorResponse tailorResume(String jdText, String resumeUrl, List<String> requiredSkills,
+                                       List<String> preferredSkills, List<String> approvedSkills) {
+        return client.post()
+                .uri("/resume/tailor")
+                .body(new TailorRequest(jdText, resumeUrl, requiredSkills, preferredSkills, approvedSkills))
+                .retrieve()
+                .body(TailorResponse.class);
     }
 
     private static ClientHttpRequestFactory timeoutFactory(Duration timeout) {

@@ -20,6 +20,10 @@ public class TestcontainersConfiguration {
     @Bean(destroyMethod = "")
     GenericContainer<?> kafkaContainer(DynamicPropertyRegistry properties) {
         properties.add("spring.kafka.bootstrap-servers", SharedContainers::kafkaBootstrapServers);
+        // A dozen-plus @SpringBootTest classes each open their own Hikari pool against the one shared Postgres
+        // container over a full suite run; the production default (10) adds up fast. Small is still plenty for
+        // one test class's own traffic.
+        properties.add("spring.datasource.hikari.maximum-pool-size", () -> "5");
         return SharedContainers.KAFKA;
     }
 

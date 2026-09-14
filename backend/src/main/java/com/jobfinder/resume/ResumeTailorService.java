@@ -1,0 +1,124 @@
+package com.jobfinder.resume;
+
+import com.jobfinder.events.InvalidEventException;
+import com.jobfinder.events.Topics;
+import com.jobfinder.extract.AiServiceClient;
+import com.jobfinder.job.Job;
+import com.jobfinder.job.JobRepository;
+import com.jobfinder.job.JobTech;
+import com.jobfinder.job.JobTechRepository;
+import com.jobfinder.job.RequirementLevel;
+import com.jobfinder.outbox.OutboxWriter;
+import com.jobfinder.profile.UserSkill;
+import com.jobfinder.profile.UserSkillRepository;
+import com.jobfinder.resume.ResumeDtos.ResumeVariantView;
+import com.jobfinder.s3.S3Service;
+import jakarta.persistence.EntityNotFoundException;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Phase 9. {@link #requestTailoring} creates the variant row and enqueues the work; the listener that consumes
+ * {@code resume.tailor.requested} calls {@link #processTailoring}, which is where the claim guard's verdict
+ * (already decided by the ai-service, deterministically, against the master resume and the user's approved
+ * skills — see app/tailor.py) becomes durable: a REJECTED variant is saved with no S3 key, and
+ * {@link ResumeDtos.ResumeVariantView#downloadable} is never true for it. Nothing in this class re-litigates
+ * that verdict; it only persists it.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ResumeTailorService {
+
+    private static final String TAILORED_CONTENT_TYPE =
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+    private final JobRepository jobs;
+    private final JobTechRepository jobTech;
+    private final ResumeMasterRepository resumeMasters;
+    private final ResumeVariantRepository variants;
+    private final UserSkillRepository userSkills;
+    private final S3Service s3;
+    private final AiServiceClient aiServiceClient;
+    private final OutboxWriter outbox;
+
+    @Transactional
+    public ResumeVariantView requestTailoring(Long jobId, Long userId) {
+        Job job = jobs.findById(jobId).orElseThrow(() -> new EntityNotFoundException("Job " + jobId + " not found"));
+        ResumeMaster master = resumeMasters.findFirstByUserIdOrderByUploadedAtDesc(userId)
+                .orElseThrow(() -> new EntityNotFoundException("No resume uploaded for user " + userId));
+
+        ResumeVariant variant = new ResumeVariant();
+        variant.setMaster(master);
+        variant.setJob(job);
+        variant.setModel("pending");
+        variant.setPromptVersion("pending");
+        variant.setClaimGuardStatus(ClaimGuardStatus.PENDING);
+        variant = variants.saveAndFlush(variant);
+
+        outbox.enqueue(Topics.RESUME_TAILOR_REQUESTED, String.valueOf(variant.getId()), "resume_variant",
+                String.valueOf(variant.getId()), ResumeTailorRequested.TYPE,
+                new ResumeTailorRequested(variant.getId(), jobId, userId));
+
+        return ResumeVariantView.from(variant);
+    }
+
+    @Transactional
+    public void processTailoring(Long variantId, Long jobId, Long userId) {
+        ResumeVariant variant = variants.findById(variantId)
+                .orElseThrow(() -> new InvalidEventException("Unknown resume variant " + variantId));
+        Job job = jobs.findById(jobId).orElseThrow(() -> new InvalidEventException("Unknown job " + jobId));
+        List<JobTech> skills = jobTech.findByJobIdOrderByRequirementAscSkillAsc(jobId);
+        List<String> required = skills.stream().filter(s -> s.getRequirement() == RequirementLevel.REQUIRED)
+                .map(JobTech::getSkill).toList();
+        List<String> preferred = skills.stream().filter(s -> s.getRequirement() == RequirementLevel.PREFERRED)
+                .map(JobTech::getSkill).toList();
+        List<String> approved = userSkills.findByUserId(userId).stream().map(UserSkill::getSkill).toList();
+
+        ResumeMaster master = variant.getMaster();
+        String presignedUrl = s3.presignedGetUrl(master.getS3Key(), master.getS3VersionId());
+        TailorResponse response = aiServiceClient.tailorResume(job.getJdRaw(), presignedUrl, required, preferred, approved);
+
+        ClaimGuardStatus status = ClaimGuardStatus.valueOf(response.claimGuardStatus());
+        variant.setModel(response.model());
+        variant.setPromptVersion(String.valueOf(response.promptVersion()));
+        variant.setClaimGuardStatus(status);
+        variant.setDiffJson(diffOf(response));
+
+        if (status == ClaimGuardStatus.PASSED && response.tailoredDocxBase64() != null) {
+            byte[] docxBytes = Base64.getDecoder().decode(response.tailoredDocxBase64());
+            String key = "variants/%d/%d/%d.docx".formatted(userId, jobId, variantId);
+            S3Service.Uploaded uploaded = s3.upload(key, docxBytes, TAILORED_CONTENT_TYPE);
+            variant.setS3Key(uploaded.key());
+            variant.setS3VersionId(uploaded.versionId());
+        } else {
+            log.info("Resume variant {} rejected by the claim guard: {}", variantId, response.violations());
+        }
+        variants.save(variant);
+
+        outbox.enqueue(Topics.RESUME_TAILOR_COMPLETED, String.valueOf(variantId), "resume_variant",
+                String.valueOf(variantId), ResumeTailorCompleted.TYPE,
+                new ResumeTailorCompleted(variantId, jobId, status));
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<ResumeVariantView> get(Long variantId) {
+        return variants.findById(variantId).map(ResumeVariantView::from);
+    }
+
+    /** Everything but the file bytes — those live in S3, not duplicated into jsonb. */
+    private static Map<String, Object> diffOf(TailorResponse response) {
+        Map<String, Object> diff = new LinkedHashMap<>();
+        diff.put("edits", response.edits());
+        diff.put("violations", response.violations());
+        return diff;
+    }
+}
