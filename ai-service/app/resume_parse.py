@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import re
+from datetime import date
 from typing import Literal
 
 import httpx
@@ -34,6 +35,8 @@ _PHONE_RE = re.compile(r"(\+?\d[\d\-\s()]{8,}\d)")
 _LINKEDIN_RE = re.compile(r"linkedin\.com/in/[\w-]+", re.IGNORECASE)
 _GITHUB_RE = re.compile(r"github\.com/[\w-]+", re.IGNORECASE)
 _BULLET_RE = re.compile(r"^\s*[•\-*‣▪]\s+(.*)$")
+_YEAR_RANGE_RE = re.compile(
+    r"\b((?:19|20)\d{2})\b\s*(?:-|–|—|to)\s*(?:\b((?:19|20)\d{2})\b|present|current|now)\b", re.IGNORECASE)
 
 
 class Contact(CamelModel):
@@ -55,6 +58,7 @@ class ParsedResume(CamelModel):
     bullets: list[str]
     skills: list[ParsedSkill]
     raw_text: str
+    estimated_total_yoe: int | None = None
 
 
 class ParseUrlRequest(CamelModel):
@@ -113,6 +117,22 @@ def extract_bullets(text: str) -> list[str]:
     return [m.group(1).strip() for line in text.splitlines() if (m := _BULLET_RE.match(line))]
 
 
+def estimate_total_yoe(text: str, as_of_year: int | None = None) -> int | None:
+    """Span from the earliest year in a "2019 - 2022" / "2019 - Present" style range to the latest — the same
+    kind of date range an Experience section lists. A heuristic, not a claim: Phase 8b treats this as the
+    resume's *stated* span, one experience-match signal among several, never as verified fact. None when the
+    resume states no such range (never a fabricated zero)."""
+    current_year = as_of_year or date.today().year
+    years: list[int] = []
+    for m in _YEAR_RANGE_RE.finditer(text):
+        years.append(int(m.group(1)))
+        years.append(int(m.group(2)) if m.group(2) else current_year)
+    if not years:
+        return None
+    span = max(years) - min(years)
+    return span if 0 <= span <= 50 else None
+
+
 def parse_sections(text: str) -> dict[str, str]:
     lines = text.splitlines()
     heading_at: list[tuple[int, str]] = []
@@ -148,4 +168,4 @@ def parse_resume(data: bytes, content_type: str | None = None, filename: str | N
               for h in deterministic_extract(text)]
 
     return ParsedResume(contact=contact, sections=sections, bullets=extract_bullets(text), skills=skills,
-                        raw_text=text)
+                        raw_text=text, estimated_total_yoe=estimate_total_yoe(text))

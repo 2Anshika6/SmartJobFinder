@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.resume_parse import (
     detect_kind,
+    estimate_total_yoe,
     extract_bullets,
     extract_contact,
     parse_resume,
@@ -62,6 +63,15 @@ def test_parse_sections_splits_on_canonical_headings() -> None:
     assert sections["Summary"] == "Did things."
     assert sections["Skills"] == "Java, Python"
     assert sections["Education"] == "B.Tech"
+
+
+def test_estimate_total_yoe_spans_earliest_start_to_latest_end() -> None:
+    text = "Senior Engineer, Acme (2019 - Present)\nEngineer, Beta Corp (2015-2018)"
+    assert estimate_total_yoe(text, as_of_year=2026) == 2026 - 2015
+
+
+def test_estimate_total_yoe_is_none_without_a_date_range() -> None:
+    assert estimate_total_yoe("No dates mentioned here at all.") is None
 
 
 def test_parse_resume_end_to_end_on_a_real_docx() -> None:

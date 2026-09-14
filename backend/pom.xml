@@ -132,10 +132,21 @@
             <artifactId>localstack</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Pulls kafka_2.13 (the broker) transitively for EmbeddedKafkaBroker, which brings jackson-module-scala
+             onto the test classpath. Spring's ObjectMapper auto-registers every Jackson module it finds via
+             findModules(), so without this exclusion it silently starts deserializing jsonb columns
+             (@JdbcTypeCode(SqlTypes.JSON) Map fields) as scala.collection.immutable.HashMap instead of
+             java.util.LinkedHashMap in tests only — production has no such dependency on its classpath. -->
         <dependency>
             <groupId>org.springframework.kafka</groupId>
             <artifactId>spring-kafka-test</artifactId>
             <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>com.fasterxml.jackson.module</groupId>
+                    <artifactId>jackson-module-scala_2.13</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <dependency>
             <groupId>org.awaitility</groupId>

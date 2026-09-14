@@ -9,7 +9,8 @@ public record ResumeParseResponse(
         Map<String, String> sections,
         List<String> bullets,
         List<SkillHit> skills,
-        String rawText) {
+        String rawText,
+        Integer estimatedTotalYoe) {
 
     public record Contact(String email, String phone, String linkedin, String github) {
     }
