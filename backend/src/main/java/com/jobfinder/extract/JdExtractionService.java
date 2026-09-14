@@ -59,6 +59,7 @@ public class JdExtractionService {
         int kept = persistSkills(job, response);
         job.setMinYoe(response.minYoe());
         job.setMaxYoe(response.maxYoe());
+        job.setResponsibilities(response.responsibilities() == null ? List.of() : response.responsibilities());
 
         outbox.enqueue(Topics.JD_EXTRACTED, String.valueOf(job.getId()), "job", String.valueOf(job.getId()),
                 JdExtracted.TYPE,

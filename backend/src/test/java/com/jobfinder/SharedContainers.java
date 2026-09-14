@@ -51,7 +51,10 @@ public final class SharedContainers {
                     .withEnv("KAFKA_TRANSACTION_STATE_LOG_MIN_ISR", "1")
                     .withEnv("KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS", "0")
                     .withEnv("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false") // as in compose: undeclared topics must fail
-                    .withEnv("KAFKA_HEAP_OPTS", "-Xms256m -Xmx384m")
+                    // Larger than the dev compose file's 256-384m: this one broker ends up carrying every test
+                    // class's consumer groups (main + retry-0 + retry-1 + dlq per @RetryableTopic listener) at
+                    // once for the whole suite run, far more concurrent groups than production ever has.
+                    .withEnv("KAFKA_HEAP_OPTS", "-Xms512m -Xmx768m")
                     .withEnv("CLUSTER_ID", "jobfit-test-kraft-cluster")
                     .waitingFor(Wait.forLogMessage(".*Kafka Server started.*", 1)
                             .withStartupTimeout(Duration.ofMinutes(2)));

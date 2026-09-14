@@ -15,8 +15,12 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "job")
@@ -63,6 +67,12 @@ public class Job {
     private Short maxYoe;
 
     private String roleFamily;
+
+    /** Short paraphrases of day-to-day duties, from Phase 6 extraction. Used for Phase 8a's responsibility-
+     *  overlap sub-score. */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(nullable = false)
+    private List<String> responsibilities = new ArrayList<>();
 
     @Column(nullable = false, updatable = false)
     private Instant firstSeenAt = Instant.now();
