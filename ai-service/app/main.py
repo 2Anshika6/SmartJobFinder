@@ -1,7 +1,8 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import Field
 
 from app.extract import CamelModel, ExtractionResult, extract
+from app.resume_parse import ParsedResume, ParseUrlRequest, download, parse_resume
 from app.settings import settings
 
 app = FastAPI(title="JobFit AI service", version="0.1.0")
@@ -21,3 +22,15 @@ def extract_jd(request: ExtractRequest) -> ExtractionResult:
     """Phase 6. Java calls this per job (after its own Redis cache-by-jd_hash check misses) and is responsible
     for persisting the result — this service holds no database connection."""
     return extract(request.jd_text)
+
+
+@app.post("/resume/parse")
+def parse_resume_from_url(request: ParseUrlRequest) -> ParsedResume:
+    """Phase 7. `request.url` is a presigned S3 GET URL Java generated — this service never holds an AWS
+    credential. Java persists the result and seeds user_skill from it; nothing is stored here."""
+    data, downloaded_content_type = download(request.url)
+    content_type = request.content_type or downloaded_content_type
+    try:
+        return parse_resume(data, content_type=content_type, filename=request.filename)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e

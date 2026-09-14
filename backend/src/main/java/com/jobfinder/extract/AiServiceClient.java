@@ -1,5 +1,6 @@
 package com.jobfinder.extract;
 
+import com.jobfinder.resume.ResumeParseResponse;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -19,6 +20,9 @@ public class AiServiceClient {
     private record ExtractRequest(String jdText) {
     }
 
+    private record ParseUrlRequest(String url, String contentType, String filename) {
+    }
+
     private final RestClient client;
 
     public AiServiceClient(RestClient.Builder builder, AiServiceProperties properties) {
@@ -33,6 +37,16 @@ public class AiServiceClient {
                 .body(new ExtractRequest(jdText))
                 .retrieve()
                 .body(ExtractionResponse.class);
+    }
+
+    /** {@code url} is a presigned S3 GET this class's caller generated; this method never sees an AWS credential
+     *  and neither does the ai-service. */
+    public ResumeParseResponse parseResume(String url, String contentType, String filename) {
+        return client.post()
+                .uri("/resume/parse")
+                .body(new ParseUrlRequest(url, contentType, filename))
+                .retrieve()
+                .body(ResumeParseResponse.class);
     }
 
     private static ClientHttpRequestFactory timeoutFactory(Duration timeout) {

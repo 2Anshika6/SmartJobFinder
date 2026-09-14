@@ -60,6 +60,21 @@ public final class SharedContainers {
         return "localhost:" + KAFKA_HOST_PORT;
     }
 
+    /**
+     * A plain container, not the specialized {@code LocalStackContainer}: that subclass copies a startup script
+     * into the container the same way {@code KafkaContainer} does above, and that copy never lands here either
+     * (the exact same Docker Desktop 29 issue), so the container waits forever. S3 is the only service enabled.
+     * Only started for the (few) test classes that import {@link S3TestConfiguration} — declaring the field
+     * alone doesn't start a Testcontainers container, so every other test class pays nothing for this.
+     */
+    @SuppressWarnings("resource")
+    public static final GenericContainer<?> LOCALSTACK =
+            new GenericContainer<>(DockerImageName.parse("localstack/localstack:4.4"))
+                    .withExposedPorts(4566)
+                    .withEnv("SERVICES", "s3")
+                    .withEnv("AWS_DEFAULT_REGION", "us-east-1")
+                    .waitingFor(Wait.forLogMessage(".*Ready\\.\\n", 1).withStartupTimeout(Duration.ofMinutes(2)));
+
     private static int freePort() {
         try (ServerSocket socket = new ServerSocket(0)) {
             return socket.getLocalPort();

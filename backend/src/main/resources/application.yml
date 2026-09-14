@@ -97,3 +97,8 @@ jobfit:
     ttl: 10m
   ai-service:
     base-url: ${AI_SERVICE_URL:http://localhost:8000}
+  s3:
+    bucket: ${S3_BUCKET:jobfit-resumes-dev}
+    region: ${AWS_REGION:ap-south-1}
+    # Set only to point at LocalStack (infra's `s3` compose profile) in dev; unset in production.
+    endpoint-override: ${S3_ENDPOINT:}
