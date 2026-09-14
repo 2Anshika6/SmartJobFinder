@@ -95,3 +95,5 @@ jobfit:
       send-timeout-ms: 10000
   cache:
     ttl: 10m
+  ai-service:
+    base-url: ${AI_SERVICE_URL:http://localhost:8000}

@@ -10,5 +10,10 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     kafka_bootstrap_servers: str = "localhost:9092"
 
+    # Unset in dev until the user adds it to infra/.env. Extraction then falls back to taxonomy-only rather
+    # than failing — see app/extract.py.
+    anthropic_api_key: str | None = None
+    extraction_model: str = "claude-opus-5"
+
 
 settings = Settings()

@@ -3,13 +3,13 @@ name = "jobfit-ai-service"
 version = "0.1.0"
 description = "JobFit AI service: JD skill extraction, resume parsing, ATS scoring"
 requires-python = ">=3.11"
-# Phase 1 skeleton only. Domain deps (anthropic, redis, pdfplumber, spacy, ...) are added
-# in the phase that first uses them — see docs/PLAN.md §9.
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
+    "anthropic>=1.0",
+    "rapidfuzz>=3.9",
 ]
 
 [project.optional-dependencies]
