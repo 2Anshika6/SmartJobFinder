@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -27,9 +28,15 @@ public class JobController {
 
     private final JobService jobService;
 
+    /**
+     * Role-family filtering (Phase 5) is on by default - this is an engineering job feed, not a general one - and
+     * can be turned off with {@code roleFilter=false}. {@code userYoe} additionally drops postings whose stated
+     * minimum experience is out of reach (+1 year slack; JD minimums are aspirational).
+     */
     @GetMapping
-    public List<JobSummary> listOpenJobs() {
-        return jobService.listOpen();
+    public List<JobSummary> listOpenJobs(@RequestParam(defaultValue = "true") boolean roleFilter,
+                                         @RequestParam(required = false) Integer userYoe) {
+        return roleFilter || userYoe != null ? jobService.listFiltered(roleFilter, userYoe) : jobService.listOpen();
     }
 
     @GetMapping("/{id}")

@@ -12,6 +12,7 @@ import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,13 +24,54 @@ import java.util.Optional;
 @Transactional(readOnly = true)
 public class JobService {
 
+    /**
+     * Title matches an engineering role... (Phase 5). Word-boundary, case-insensitive Postgres regex, same rule
+     * for every company - filtering is never company-specific.
+     */
+    private static final String ROLE_INCLUDE_PATTERN = "\\y(engineer|developer|sdet|sre|architect)\\y";
+    /** ...minus the roles that only contain the word "engineer" incidentally. */
+    private static final String ROLE_EXCLUDE_PATTERN = "\\y(sales|solutions|customer|field)\\s+engineer";
+
     private final JobRepository jobRepository;
     private final JobTechRepository jobTechRepository;
     private final CompanyRepository companyRepository;
+    private final JdbcClient jdbc;
 
     @Cacheable(CacheConfig.JOBS_OPEN)
     public List<JobSummary> listOpen() {
         return jobRepository.findByOpenTrueOrderByLastSeenAtDesc().stream().map(JobSummary::from).toList();
+    }
+
+    /**
+     * Pure-SQL filtering (Phase 5): role family by title regex, minus common false positives, plus an experience
+     * ceiling with a deliberate +1 slack since JD minimums are aspirational. A job with no {@code min_yoe} yet
+     * (extraction hasn't run) is never excluded by the experience filter - absence of data isn't a disqualifier.
+     */
+    public List<JobSummary> listFiltered(boolean roleFilter, Integer userYoe) {
+        Short maxAcceptableYoe = userYoe == null ? null : (short) Math.min(userYoe + 1, Short.MAX_VALUE);
+        return jdbc.sql("""
+                        SELECT j.id, j.company_id, c.name AS company_name, j.title, j.location, j.remote_type,
+                               j.apply_url, j.posted_at, j.last_seen_at
+                        FROM job j JOIN company c ON c.id = j.company_id
+                        WHERE j.is_open = true
+                          AND (:roleFilter = false OR (j.title ~* :includePattern AND j.title !~* :excludePattern))
+                          AND (:maxYoe::smallint IS NULL OR j.min_yoe IS NULL OR j.min_yoe <= :maxYoe)
+                        ORDER BY j.last_seen_at DESC
+                        """)
+                .param("roleFilter", roleFilter)
+                .param("includePattern", ROLE_INCLUDE_PATTERN)
+                .param("excludePattern", ROLE_EXCLUDE_PATTERN)
+                .param("maxYoe", maxAcceptableYoe)
+                .query((rs, n) -> new JobSummary(rs.getLong("id"), rs.getLong("company_id"),
+                        rs.getString("company_name"), rs.getString("title"), rs.getString("location"),
+                        rs.getString("remote_type") == null ? null : RemoteType.valueOf(rs.getString("remote_type")),
+                        rs.getString("apply_url"), instant(rs, "posted_at"), instant(rs, "last_seen_at")))
+                .list();
+    }
+
+    private static java.time.Instant instant(java.sql.ResultSet rs, String column) throws java.sql.SQLException {
+        java.sql.Timestamp ts = rs.getTimestamp(column);
+        return ts == null ? null : ts.toInstant();
     }
 
     public Optional<JobDetail> get(Long id) {
