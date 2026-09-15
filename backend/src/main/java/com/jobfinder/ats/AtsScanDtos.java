@@ -21,4 +21,11 @@ public final class AtsScanDtos {
                     s.getScannedAt());
         }
     }
+
+    /** Phase 10. {@code delta} is positive when tailoring helped. */
+    public record AtsDeltaView(Long jobId, BigDecimal beforeScore, BigDecimal afterScore, BigDecimal delta,
+                               Map<String, Object> beforeSubscores, Map<String, Object> afterSubscores,
+                               List<String> beforeMissingKeywords, List<String> afterMissingKeywords,
+                               String scorerVersion) {
+    }
 }

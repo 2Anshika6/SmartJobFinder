@@ -15,8 +15,9 @@ import com.jobfinder.resume.ResumeMaster;
 import com.jobfinder.resume.ResumeMasterRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
@@ -28,7 +29,11 @@ import java.util.List;
  *   <li>{@code profile.updated} — one user's profile/skills changed, so recompute every open job for them.</li>
  * </ul>
  * Both are cheap local computation (no network calls), so unlike portal resolution or scraping this runs
- * synchronously in the calling transaction rather than behind a lock and a background executor.
+ * synchronously rather than behind a lock and a background executor — but like those two, each (job, user)
+ * pair commits in its own transaction (via {@link TransactionTemplate}, not a method-level {@code @Transactional}
+ * spanning the whole loop): recomputeForJob and recomputeForUser can race on the same pair (a jd.extracted
+ * event and a profile-wide recompute landing at once), and Postgres aborts an entire transaction after any
+ * statement error, so a lost race on one pair must never take the rest of the loop down with it.
  */
 @Slf4j
 @Service
@@ -44,8 +49,8 @@ public class MatchingService {
     private final FitScorer fitScorer;
     private final TextOverlapScorer overlapScorer;
     private final OutboxWriter outbox;
+    private final TransactionTemplate tx;
 
-    @Transactional
     public void recomputeForJob(Long jobId) {
         Job job = jobRepository.findById(jobId)
                 .orElseThrow(() -> new InvalidEventException("Unknown job " + jobId));
@@ -57,7 +62,6 @@ public class MatchingService {
     }
 
     /** @return how many open jobs were scored, for the manual-recompute endpoint's response. */
-    @Transactional
     public int recomputeForUser(Long userId) {
         UserProfile user = userProfileRepository.findById(userId)
                 .orElseThrow(() -> new InvalidEventException("Unknown user " + userId));
@@ -82,6 +86,24 @@ public class MatchingService {
         List<String> bullets = latestResumeBullets(user.getId());
         FitScorer.Result result = fitScorer.score(job, skills, user, userSkills, bullets, corpus);
 
+        try {
+            tx.executeWithoutResult(status -> {
+                save(job, user, result);
+                // Same transaction as the save (the outbox pattern requires that), so both roll back together
+                // if the save below loses a unique-constraint race.
+                outbox.enqueue(Topics.MATCH_COMPUTED, String.valueOf(job.getId()), "job_match",
+                        job.getId() + ":" + user.getId(), MatchComputed.TYPE,
+                        new MatchComputed(job.getId(), user.getId(), result.fitScore(), result.recommendation()));
+            });
+        } catch (DataIntegrityViolationException e) {
+            // Lost a race with a concurrent recompute of the same (job, user, scorer_version) — the other write
+            // already has a fresh score for the same deterministic inputs and its own outbox enqueue, so there
+            // is nothing left to reconcile here.
+            log.debug("Concurrent recompute already wrote job_match for job {} user {}", job.getId(), user.getId());
+        }
+    }
+
+    private void save(Job job, UserProfile user, FitScorer.Result result) {
         JobMatch match = jobMatchRepository
                 .findByJobIdAndUserIdAndScorerVersion(job.getId(), user.getId(), FitScorer.VERSION)
                 .orElseGet(JobMatch::new);
@@ -95,11 +117,7 @@ public class MatchingService {
         match.setRecommendation(result.recommendation());
         match.setScorerVersion(FitScorer.VERSION);
         match.setComputedAt(Instant.now());
-        jobMatchRepository.save(match);
-
-        outbox.enqueue(Topics.MATCH_COMPUTED, String.valueOf(job.getId()), "job_match",
-                job.getId() + ":" + user.getId(), MatchComputed.TYPE,
-                new MatchComputed(job.getId(), user.getId(), result.fitScore(), result.recommendation()));
+        jobMatchRepository.saveAndFlush(match);
     }
 
     @SuppressWarnings("unchecked")
