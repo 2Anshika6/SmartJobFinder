@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { useCurrentUser } from '../context/UserContext'
+import { useProfiles } from '../api/hooks'
 
 const navItems = [
   { to: '/jobs', label: 'Jobs' },
@@ -12,6 +13,8 @@ const navItems = [
 
 export function Layout() {
   const { userId } = useCurrentUser()
+  const profiles = useProfiles()
+  const activeProfile = profiles.data?.find((p) => p.id === userId)
 
   return (
     <div className="min-h-screen">
@@ -36,7 +39,13 @@ export function Layout() {
             ))}
           </nav>
           <div className="ml-auto text-sm text-slate-500">
-            {userId ? `Profile #${userId}` : <span className="text-amber-600 dark:text-amber-400">No profile selected</span>}
+            {userId ? (
+              activeProfile?.name ?? `Profile #${userId}`
+            ) : (
+              <NavLink to="/profile" className="text-amber-600 underline dark:text-amber-400">
+                No profile selected — create one
+              </NavLink>
+            )}
           </div>
         </div>
       </header>

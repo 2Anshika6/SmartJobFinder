@@ -54,6 +54,15 @@ export interface Coverage {
   noSource: string[]
 }
 
+export interface ImportResult {
+  runId: number
+  rowsRead: number
+  created: number
+  updated: number
+  unchanged: number
+  warnings: string[]
+}
+
 export type PipelineRunStatus = 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED'
 
 export interface PipelineRun {

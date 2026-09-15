@@ -3,13 +3,15 @@ import {
   useCompanies,
   useCareerSources,
   useCoverage,
+  useImportConfiguredTracker,
+  useImportTrackerFile,
   useResolvePortals,
   useApproveSource,
   useRejectSource,
   useStartScrape,
 } from '../api/hooks'
 import { Badge, Button, Card, ErrorNote, Spinner } from '../components/ui'
-import type { ReviewStatus } from '../api/types'
+import type { ImportResult, ReviewStatus } from '../api/types'
 
 export function CompaniesPage() {
   const companies = useCompanies()
@@ -20,6 +22,8 @@ export function CompaniesPage() {
   const sources = useCareerSources(statusFilter)
   const approve = useApproveSource()
   const reject = useRejectSource()
+
+  const noCompaniesYet = companies.data?.length === 0
 
   return (
     <div className="space-y-4">
@@ -36,6 +40,17 @@ export function CompaniesPage() {
       </div>
       {(resolve.isError || scrape.isError) && (
         <ErrorNote message={(resolve.error ?? scrape.error)?.message ?? 'Failed to start'} />
+      )}
+
+      <TrackerImportSection highlight={noCompaniesYet} />
+
+      {noCompaniesYet && (
+        <Card className="border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/40">
+          <p className="text-sm text-amber-800 dark:text-amber-300">
+            No companies yet. Import your tracker above, then <strong>Resolve portals</strong>, approve the
+            candidates it finds below, and <strong>Scrape approved sources</strong> to pull in jobs.
+          </p>
+        </Card>
       )}
 
       {coverage.data && (
@@ -108,6 +123,57 @@ export function CompaniesPage() {
         </div>
       </Card>
     </div>
+  )
+}
+
+function TrackerImportSection({ highlight }: { highlight: boolean }) {
+  const importConfigured = useImportConfiguredTracker()
+  const importFile = useImportTrackerFile()
+  const [result, setResult] = useState<ImportResult | null>(null)
+
+  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = '' // lets the same filename be picked again
+    if (!file) return
+    setResult(await importFile.mutateAsync(file))
+  }
+
+  const onImportConfigured = async () => {
+    setResult(await importConfigured.mutateAsync())
+  }
+
+  const pending = importConfigured.isPending || importFile.isPending
+
+  return (
+    <Card className={highlight ? 'border-amber-300 dark:border-amber-900' : undefined}>
+      <h2 className="mb-1 text-base font-semibold">Import companies from tracker</h2>
+      <p className="mb-3 text-xs text-slate-500">
+        Reads a spreadsheet of target companies (name, careers URL, tier). Re-importing is safe — existing
+        companies are updated in place, nothing is duplicated.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="secondary" onClick={onImportConfigured} disabled={pending}>
+          {importConfigured.isPending ? <Spinner /> : 'Import from server path'}
+        </Button>
+        <span className="text-xs text-slate-400">or</span>
+        <label className="text-sm">
+          <span className="sr-only">Upload tracker file</span>
+          <input type="file" accept=".xlsx" onChange={onFile} disabled={pending} className="text-sm" />
+        </label>
+      </div>
+      {(importConfigured.isError || importFile.isError) && (
+        <div className="mt-2">
+          <ErrorNote message={(importConfigured.error ?? importFile.error)?.message ?? 'Import failed'} />
+        </div>
+      )}
+      {result && (
+        <p className="mt-2 text-sm text-emerald-700 dark:text-emerald-400">
+          Read {result.rowsRead} rows — {result.created} created, {result.updated} updated, {result.unchanged}{' '}
+          unchanged.
+          {result.warnings.length > 0 && ` ${result.warnings.length} warning(s): ${result.warnings.join('; ')}`}
+        </p>
+      )}
+    </Card>
   )
 }
 

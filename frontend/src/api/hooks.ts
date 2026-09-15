@@ -7,6 +7,7 @@ import type {
   CareerSource,
   Company,
   Coverage,
+  ImportResult,
   JobDetail,
   JobSummary,
   MatchView,
@@ -24,6 +25,34 @@ import type {
 // --- companies -------------------------------------------------------------------------------------------
 
 export const useCompanies = () => useQuery({ queryKey: ['companies'], queryFn: () => api.get<Company[]>('/companies') })
+
+/** Imports from the tracker path configured on the backend (jobfit.tracker.path). Safe to re-run. */
+export const useImportConfiguredTracker = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<ImportResult>('/ingest/tracker'),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['companies'] })
+      qc.invalidateQueries({ queryKey: ['coverage'] })
+    },
+  })
+}
+
+/** Imports from an uploaded workbook instead of the server's configured path. Safe to re-run. */
+export const useImportTrackerFile = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData()
+      form.set('file', file)
+      return api.postForm<ImportResult>('/ingest/tracker', form)
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['companies'] })
+      qc.invalidateQueries({ queryKey: ['coverage'] })
+    },
+  })
+}
 
 // --- career sources / portal resolution ------------------------------------------------------------------
 
