@@ -33,12 +33,14 @@ public class AshbyAdapter implements JobSourceAdapter {
 
     @Override
     public List<RawJob> fetch(CareerSource source) {
+        // Not inside the try/catch below: a failed fetch must propagate so the caller's circuit breaker sees it.
+        Fetched fetched = http.get(URI.create(source.getApiEndpoint()), Kind.VENDOR_API).orElse(null);
+        if (fetched == null || !fetched.ok()) {
+            throw new ScrapeFetchException("Ashby", source.getBoardToken(), fetched == null ? null : fetched.status());
+        }
+
         List<RawJob> jobs = new ArrayList<>();
         try {
-            Fetched fetched = http.get(URI.create(source.getApiEndpoint()), Kind.VENDOR_API).orElse(null);
-            if (fetched == null || !fetched.ok()) {
-                return jobs;
-            }
             JsonNode root = objectMapper.readTree(fetched.body());
             for (JsonNode job : root.path("jobs")) {
                 if (job.hasNonNull("isListed") && !job.get("isListed").asBoolean(true)) {
@@ -57,7 +59,7 @@ public class AshbyAdapter implements JobSourceAdapter {
                         description(job)));
             }
         } catch (Exception e) {
-            log.warn("Ashby fetch failed for {}: {}", source.getBoardToken(), e.toString());
+            log.warn("Ashby response parsing failed for {}: {}", source.getBoardToken(), e.toString());
         }
         return jobs;
     }

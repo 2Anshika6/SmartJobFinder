@@ -32,12 +32,14 @@ public class LeverAdapter implements JobSourceAdapter {
 
     @Override
     public List<RawJob> fetch(CareerSource source) {
+        // Not inside the try/catch below: a failed fetch must propagate so the caller's circuit breaker sees it.
+        Fetched fetched = http.get(URI.create(source.getApiEndpoint()), Kind.VENDOR_API).orElse(null);
+        if (fetched == null || !fetched.ok()) {
+            throw new ScrapeFetchException("Lever", source.getBoardToken(), fetched == null ? null : fetched.status());
+        }
+
         List<RawJob> jobs = new ArrayList<>();
         try {
-            Fetched fetched = http.get(URI.create(source.getApiEndpoint()), Kind.VENDOR_API).orElse(null);
-            if (fetched == null || !fetched.ok()) {
-                return jobs;
-            }
             JsonNode root = objectMapper.readTree(fetched.body());
             if (!root.isArray()) {
                 return jobs;
@@ -58,7 +60,7 @@ public class LeverAdapter implements JobSourceAdapter {
                         description(job)));
             }
         } catch (Exception e) {
-            log.warn("Lever fetch failed for {}: {}", source.getBoardToken(), e.toString());
+            log.warn("Lever response parsing failed for {}: {}", source.getBoardToken(), e.toString());
         }
         return jobs;
     }

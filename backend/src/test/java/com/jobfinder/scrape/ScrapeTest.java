@@ -109,15 +109,19 @@ class ScrapeTest {
 
         assertThat(sources.findByCompanyId(gh.getId())).singleElement()
                 .satisfies(s -> assertThat(s.getLastOkAt()).isNotNull());
+        // A 404 on an already-approved source is a genuine fetch failure (Phase 12: this is exactly the signal
+        // the per-vendor circuit breaker needs), unlike during portal *resolution* where a 404 just means "try
+        // the next slug".
         assertThat(sources.findByCompanyId(broken.getId())).singleElement()
-                .satisfies(s -> assertThat(s.getConsecutiveFailures()).isZero()); // 404 -> empty list, not a failure
+                .satisfies(s -> assertThat(s.getConsecutiveFailures()).isEqualTo(1));
 
         // A scrape run reads every APPROVED source system-wide, so another test class's leftover sources may be
-        // in scope too; only assert what our own six companies guarantee, never an exact global count.
+        // in scope too; only assert what our own six companies guarantee, never an exact global count. The run
+        // is still SUCCEEDED-or-PARTIAL depending on whether some other test's leftover source also failed.
         PipelineRun run = runs.findById(runId).orElseThrow();
-        assertThat(run.getStatus()).isEqualTo(PipelineRunStatus.SUCCEEDED);
-        assertThat(run.getStatsJson()).containsEntry("failed", 0);
-        assertThat(((Number) run.getStatsJson().get("ok")).intValue()).isGreaterThanOrEqualTo(6);
+        assertThat(run.getStatus()).isIn(PipelineRunStatus.SUCCEEDED, PipelineRunStatus.PARTIAL);
+        assertThat(((Number) run.getStatsJson().get("failed")).intValue()).isGreaterThanOrEqualTo(1);
+        assertThat(((Number) run.getStatsJson().get("ok")).intValue()).isGreaterThanOrEqualTo(5);
         assertThat(((Number) run.getStatsJson().get("jobsFound")).intValue()).isGreaterThanOrEqualTo(5);
     }
 

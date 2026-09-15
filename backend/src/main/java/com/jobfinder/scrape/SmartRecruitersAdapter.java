@@ -37,13 +37,15 @@ public class SmartRecruitersAdapter implements JobSourceAdapter {
 
     @Override
     public List<RawJob> fetch(CareerSource source) {
+        // Not inside the try/catch below: a failed fetch must propagate so the caller's circuit breaker sees it.
+        String base = source.getApiEndpoint().replaceAll("/+$", "");
+        Fetched list = http.get(URI.create(base + "?limit=100"), Kind.VENDOR_API).orElse(null);
+        if (list == null || !list.ok()) {
+            throw new ScrapeFetchException("SmartRecruiters", source.getBoardToken(), list == null ? null : list.status());
+        }
+
         List<RawJob> jobs = new ArrayList<>();
         try {
-            String base = source.getApiEndpoint().replaceAll("/+$", "");
-            Fetched list = http.get(URI.create(base + "?limit=100"), Kind.VENDOR_API).orElse(null);
-            if (list == null || !list.ok()) {
-                return jobs;
-            }
             JsonNode root = objectMapper.readTree(list.body());
             for (JsonNode posting : root.path("content")) {
                 String id = posting.path("id").asText(null);
@@ -65,7 +67,7 @@ public class SmartRecruitersAdapter implements JobSourceAdapter {
                         description(base, id)));
             }
         } catch (Exception e) {
-            log.warn("SmartRecruiters fetch failed for {}: {}", source.getBoardToken(), e.toString());
+            log.warn("SmartRecruiters response parsing failed for {}: {}", source.getBoardToken(), e.toString());
         }
         return jobs;
     }

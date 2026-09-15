@@ -76,6 +76,32 @@ spring:
 server:
   port: ${PORT:8080}
 
+management:
+  endpoints:
+    web:
+      # /actuator/health, /actuator/prometheus, /actuator/metrics. Nothing wider — no env, no beans, no
+      # shutdown. Even this much should sit behind Cloudflare Access in prod (Phase 13), never exposed raw.
+      exposure:
+        include: health,prometheus,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        # After 5+ calls, trip open once >=50% failed; while open, calls fail fast (CallNotPermittedException,
+        # counted the same as any other scrape failure) instead of hitting a vendor that's already struggling.
+        minimum-number-of-calls: 5
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 5m
+        permitted-number-of-calls-in-half-open-state: 2
+
 jobfit:
   tracker:
     # Read-only input. The importer copies it to a temp file first and never writes to it.

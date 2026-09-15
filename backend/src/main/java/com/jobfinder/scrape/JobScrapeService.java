@@ -10,6 +10,7 @@ import com.jobfinder.outbox.OutboxWriter;
 import com.jobfinder.pipeline.PipelineRun;
 import com.jobfinder.pipeline.PipelineRunRepository;
 import com.jobfinder.pipeline.PipelineRunStatus;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
@@ -57,10 +58,12 @@ public class JobScrapeService {
     private final StringRedisTemplate redis;
     private final OutboxWriter outbox;
     private final TaskExecutor executor;
+    private final CircuitBreakerRegistry circuitBreakers;
 
     public JobScrapeService(List<JobSourceAdapter> adapterList, CareerSourceRepository sources,
                             PipelineRunRepository runs, TransactionTemplate tx, StringRedisTemplate redis,
-                            OutboxWriter outbox, @Qualifier("applicationTaskExecutor") TaskExecutor executor) {
+                            OutboxWriter outbox, @Qualifier("applicationTaskExecutor") TaskExecutor executor,
+                            CircuitBreakerRegistry circuitBreakers) {
         this.adapters = adapterList.stream().collect(Collectors.toMap(JobSourceAdapter::vendor, Function.identity()));
         this.sources = sources;
         this.runs = runs;
@@ -68,6 +71,7 @@ public class JobScrapeService {
         this.redis = redis;
         this.outbox = outbox;
         this.executor = executor;
+        this.circuitBreakers = circuitBreakers;
     }
 
     public long start() {
@@ -113,7 +117,11 @@ public class JobScrapeService {
                     continue;
                 }
                 try {
-                    List<RawJob> found = adapter.fetch(source);
+                    // One circuit breaker per vendor (not per source): if Greenhouse itself is down, every
+                    // Greenhouse-backed company in this run should fail fast instead of each waiting out its own
+                    // timeout — a vendor outage is shared, not company-specific.
+                    List<RawJob> found = circuitBreakers.circuitBreaker(source.getAtsVendor().name())
+                            .executeSupplier(() -> adapter.fetch(source));
                     int stored = store(source, found);
                     jobsFound += stored;
                     ok++;

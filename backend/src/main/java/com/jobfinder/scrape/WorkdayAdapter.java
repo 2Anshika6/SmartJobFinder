@@ -58,6 +58,13 @@ public class WorkdayAdapter implements JobSourceAdapter {
                         .formatted(PAGE_SIZE, offset);
                 Fetched fetched = http.post(URI.create(searchEndpoint), Kind.VENDOR_API, body).orElse(null);
                 if (fetched == null || !fetched.ok()) {
+                    if (page == 0) {
+                        // The first page failing means the board itself couldn't be reached — propagate so the
+                        // circuit breaker sees it. A later page failing after we already have real postings is
+                        // just "stop paginating", not a fetch failure worth losing those postings over.
+                        throw new ScrapeFetchException("Workday", source.getBoardToken(),
+                                fetched == null ? null : fetched.status());
+                    }
                     break;
                 }
                 JsonNode root = objectMapper.readTree(fetched.body());
@@ -73,8 +80,10 @@ public class WorkdayAdapter implements JobSourceAdapter {
                     break;
                 }
             }
+        } catch (ScrapeFetchException e) {
+            throw e;
         } catch (Exception e) {
-            log.warn("Workday fetch failed for {}: {}", source.getBoardToken(), e.toString());
+            log.warn("Workday response parsing failed for {}: {}", source.getBoardToken(), e.toString());
         }
         return jobs;
     }

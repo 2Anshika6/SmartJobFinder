@@ -36,12 +36,15 @@ public class GreenhouseAdapter implements JobSourceAdapter {
 
     @Override
     public List<RawJob> fetch(CareerSource source) {
+        // Not inside the try/catch below: a failed fetch (network error, non-2xx) must propagate so the
+        // caller's circuit breaker sees it. Only the parsing that follows is defensively swallowed.
+        Fetched fetched = http.get(URI.create(source.getApiEndpoint()), Kind.VENDOR_API).orElse(null);
+        if (fetched == null || !fetched.ok()) {
+            throw new ScrapeFetchException("Greenhouse", source.getBoardToken(), fetched == null ? null : fetched.status());
+        }
+
         List<RawJob> jobs = new ArrayList<>();
         try {
-            Fetched fetched = http.get(URI.create(source.getApiEndpoint()), Kind.VENDOR_API).orElse(null);
-            if (fetched == null || !fetched.ok()) {
-                return jobs;
-            }
             JsonNode root = objectMapper.readTree(fetched.body());
             for (JsonNode job : root.path("jobs")) {
                 String locationName = job.path("location").path("name").asText(null);
@@ -56,7 +59,7 @@ public class GreenhouseAdapter implements JobSourceAdapter {
                         HtmlText.toPlainText(job.path("content").asText(""))));
             }
         } catch (Exception e) {
-            log.warn("Greenhouse fetch failed for {}: {}", source.getBoardToken(), e.toString());
+            log.warn("Greenhouse response parsing failed for {}: {}", source.getBoardToken(), e.toString());
         }
         return jobs;
     }

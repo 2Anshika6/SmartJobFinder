@@ -23,6 +23,7 @@
         <testcontainers.version>1.21.4</testcontainers.version>
         <poi.version>5.5.1</poi.version>
         <aws-sdk.version>2.28.29</aws-sdk.version>
+        <resilience4j.version>2.2.0</resilience4j.version>
     </properties>
 
     <dependencyManagement>
@@ -61,6 +62,23 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-cache</artifactId>
+        </dependency>
+        <!-- Phase 12: health, metrics (consumer lag, HTTP, JVM, HikariCP — all auto-instrumented) at
+             /actuator/health and /actuator/prometheus. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <!-- Per-vendor circuit breaker around the scrape adapters (Phase 12): a vendor that's down stops
+             getting hit on every job in that run, not just failing slowly job by job. -->
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-spring-boot3</artifactId>
+            <version>${resilience4j.version}</version>
         </dependency>
 
         <dependency>
