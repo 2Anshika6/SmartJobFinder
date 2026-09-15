@@ -34,7 +34,14 @@ export function JobsPage() {
       </div>
 
       {jobs.isLoading && <Spinner />}
-      {!userId && <p className="text-sm text-amber-600 dark:text-amber-400">Select a profile to see fit scores and sort by them.</p>}
+      {!userId && (
+        <p className="text-sm text-amber-600 dark:text-amber-400">
+          <Link to="/profile" className="underline">
+            Select a profile
+          </Link>{' '}
+          to see fit scores and sort by them.
+        </p>
+      )}
 
       <div className="grid gap-3">
         {sorted.map((job) => {
@@ -62,7 +69,15 @@ export function JobsPage() {
             </Link>
           )
         })}
-        {jobs.data && jobs.data.length === 0 && <p className="text-sm text-slate-500">No open jobs yet — resolve and scrape career sources first.</p>}
+        {jobs.data && jobs.data.length === 0 && (
+          <p className="text-sm text-slate-500">
+            No open jobs yet —{' '}
+            <Link to="/companies" className="underline">
+              import companies and scrape career sources
+            </Link>{' '}
+            first.
+          </p>
+        )}
       </div>
     </div>
   )
