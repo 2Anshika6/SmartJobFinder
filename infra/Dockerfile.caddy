@@ -1,0 +1,13 @@
+# Phase 13. Build context is the repo root (infra/docker-compose.prod.yml sets `context: ..`) — this stage
+# needs both frontend/ and this file's own Caddyfile.
+
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM caddy:2-alpine
+COPY --from=build /app/dist /srv
+COPY infra/Caddyfile /etc/caddy/Caddyfile

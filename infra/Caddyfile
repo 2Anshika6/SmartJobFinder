@@ -1,0 +1,24 @@
+# Phase 13. Same origin for the frontend and API, so the browser never needs CORS. Caddy gets its cert from
+# Let's Encrypt automatically the moment {$DOMAIN} resolves to this box and 80/443 are reachable — no config.
+#
+# DOMAIN comes from infra/.env, read via docker-compose.prod.yml's env_file. Cloudflare Access, configured at
+# the Cloudflare dashboard (not here), sits in front of this whole zone — including /actuator/* — so nothing
+# below needs its own auth.
+
+{$DOMAIN}
+
+encode gzip
+
+handle /api/* {
+	reverse_proxy backend:8080
+}
+
+handle /actuator/* {
+	reverse_proxy backend:8080
+}
+
+handle {
+	root * /srv
+	try_files {path} /index.html
+	file_server
+}

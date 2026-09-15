@@ -10,8 +10,9 @@ tailoring. It never invents skills. The full design is in [docs/PLAN.md](docs/PL
 backend/     Spring Boot 3.3 · Java 21 · Maven        REST API, pipeline, scoring
 ai-service/  Python 3.11 · FastAPI                    JD extraction, resume parsing, ATS scan
 frontend/    React 19 · TypeScript · Vite             UI
-infra/       docker compose: Postgres 16, Kafka (KRaft), Redis 7, LocalStack, Kafka UI
-docs/        PLAN.md
+infra/       dev: Postgres 16, Kafka (KRaft), Redis 7, LocalStack, Kafka UI
+             prod: docker-compose.prod.yml + Dockerfiles + Caddyfile (see docs/DEPLOY.md)
+docs/        PLAN.md (design), DEPLOY.md (Phase 13 runbook)
 ```
 
 ## Prerequisites
@@ -38,7 +39,7 @@ credential is set in exactly one place. Real environment variables take preceden
 ```bash
 cd backend
 mvn spring-boot:run
-mvn test                 # uses in-memory H2 and needs no Docker
+mvn test                 # Testcontainers spins up real Postgres/Kafka/LocalStack; needs Docker running
 ```
 
 ### 3. AI service (port 8000)
@@ -78,3 +79,9 @@ npm run build
 | GET    | `/api/jobs`                           | List open jobs                                                   |
 | GET    | `/api/jobs/{id}`                      | Job detail with extracted skills                                 |
 | POST   | `/api/jobs`                           | Add a job by hand (idempotent on JD content)                     |
+
+## Deployment
+
+One VPS, the same six containers dev already runs (plus the frontend and a reverse proxy) — see
+[docs/DEPLOY.md](docs/DEPLOY.md) for the full runbook and [docs/PLAN.md](docs/PLAN.md#11-deployment-phase-13-2-days)
+for the sizing and cost reasoning behind it.

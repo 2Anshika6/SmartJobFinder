@@ -1,0 +1,110 @@
+# Phase 13 CI/CD: test -> build three images -> push to GHCR -> SSH into the VPS and redeploy.
+# Requires these repo secrets (Settings -> Secrets and variables -> Actions):
+#   DEPLOY_HOST        VPS IP or hostname
+#   DEPLOY_USER        the non-root deploy user from docs/DEPLOY.md step 1
+#   DEPLOY_SSH_KEY      private key matching a public key already in that user's ~/.ssh/authorized_keys
+# GHCR push uses the built-in GITHUB_TOKEN — nothing to add for that.
+
+name: Test, build, and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  test-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - name: mvn test
+        # Testcontainers pulls postgres/kafka/localstack images itself; ubuntu-latest already has Docker.
+        run: mvn -B -q -f backend/pom.xml test
+
+  test-ai-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e "ai-service[dev]"
+      - run: pytest -q
+        working-directory: ai-service
+      - run: ruff check app/ tests/
+        working-directory: ai-service
+
+  test-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run lint
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+
+  build-and-push:
+    needs: [test-backend, test-ai-service, test-frontend]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ steps.tag.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        # GHCR requires a lowercase image path; github.repository_owner preserves the account's display case.
+        run: |
+          echo "value=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.tag.outputs.owner }}/jobfit-backend:${{ steps.tag.outputs.value }}
+      - name: Build and push ai-service
+        uses: docker/build-push-action@v6
+        with:
+          context: ai-service
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.tag.outputs.owner }}/jobfit-ai-service:${{ steps.tag.outputs.value }}
+      - name: Build and push caddy (bundles the frontend build)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/Dockerfile.caddy
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.tag.outputs.owner }}/jobfit-caddy:${{ steps.tag.outputs.value }}
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd ~/jobfit
+            sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=${{ needs.build-and-push.outputs.image_tag }}/" infra/.env
+            docker compose -f infra/docker-compose.prod.yml --env-file infra/.env pull
+            docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d
+            docker image prune -f
