@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Phase 12: JSON console logs instead of Boot's default text pattern. Every field — including any MDC key set
+  for the log line, in particular "runId" (see RunIdPropagationConfig, JobScrapeService) — comes out as a JSON
+  property, so a log aggregator can filter and correlate a whole pipeline run without text parsing.
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <springProperty scope="context" name="serviceName" source="spring.application.name" defaultValue="jobfinder"/>
+
+    <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+            <customFields>{"service":"${serviceName}"}</customFields>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="JSON"/>
+    </root>
+</configuration>

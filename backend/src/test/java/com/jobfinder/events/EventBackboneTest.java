@@ -17,6 +17,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -139,6 +140,32 @@ class EventBackboneTest {
                     .contains("InvalidEventException");
             assertThat(header(deadPoison, KafkaHeaders.ORIGINAL_TOPIC, KafkaHeaders.DLT_ORIGINAL_TOPIC))
                     .isEqualTo(Topics.JOBS_DISCOVERED);
+        }
+    }
+
+    @Test
+    void runIdPropagatesFromOutboxThroughTheWholeConsumerChain() throws Exception {
+        Company company = company();
+        String jd = "Distributed tracing check " + UUID.randomUUID();
+        String runId = "run-" + UUID.randomUUID();
+
+        // Phase 12: the same pattern JobScrapeService uses for a real scrape run — MDC set once around the
+        // whole synchronous unit of work, picked up by OutboxWriter with no call site having to pass it.
+        MDC.put(Topics.MDC_RUN_ID, runId);
+        try {
+            tx.executeWithoutResult(s -> outboxWriter.enqueue(Topics.JOBS_DISCOVERED, company.getId().toString(),
+                    "company", company.getId().toString(), JobDiscovered.TYPE, discovered(company, jd)));
+        } finally {
+            MDC.remove(Topics.MDC_RUN_ID);
+        }
+
+        long jobId = awaitJobId(company.getId(), jd);
+
+        try (Consumer<String, String> consumer = consumer(Topics.JOBS_NORMALIZED)) {
+            ConsumerRecord<String, String> record = pollUntil(consumer, r -> String.valueOf(jobId).equals(r.key()));
+            // JobDiscoveredListener's RecordInterceptor restored runId into MDC from the jobs.discovered
+            // record it consumed; JobNormalizer's own outbox.enqueue() picked it back up from there.
+            assertThat(header(record, Topics.HEADER_RUN_ID)).isEqualTo(runId);
         }
     }
 

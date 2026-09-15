@@ -10,8 +10,10 @@ import com.jobfinder.outbox.OutboxWriter;
 import com.jobfinder.pipeline.PipelineRun;
 import com.jobfinder.pipeline.PipelineRunRepository;
 import com.jobfinder.pipeline.PipelineRunStatus;
+import com.jobfinder.events.Topics;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -101,6 +103,15 @@ public class JobScrapeService {
 
     /** Synchronous body of a run. Package-visible for tests. */
     void scrapeAll(long runId) {
+        MDC.put(Topics.MDC_RUN_ID, String.valueOf(runId));
+        try {
+            doScrapeAll(runId);
+        } finally {
+            MDC.remove(Topics.MDC_RUN_ID);
+        }
+    }
+
+    private void doScrapeAll(long runId) {
         PipelineRun run = runs.findById(runId).orElseThrow();
         Map<String, Object> stats = new LinkedHashMap<>();
         int processed = 0, ok = 0, failed = 0, skippedNoAdapter = 0, jobsFound = 0;

@@ -96,6 +96,9 @@ public class OutboxRelay {
         record.headers()
                 .add(Topics.HEADER_EVENT_ID, event.getEventId().toString().getBytes(StandardCharsets.UTF_8))
                 .add(Topics.HEADER_AGGREGATE_TYPE, event.getAggregateType().getBytes(StandardCharsets.UTF_8));
+        if (event.getRunId() != null) {
+            record.headers().add(Topics.HEADER_RUN_ID, event.getRunId().getBytes(StandardCharsets.UTF_8));
+        }
         try {
             return kafkaTemplate.send(record);
         } catch (RuntimeException e) {

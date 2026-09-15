@@ -25,6 +25,11 @@ public final class Topics {
     /** Record headers set by the outbox relay. */
     public static final String HEADER_EVENT_ID = "jobfit-event-id";
     public static final String HEADER_AGGREGATE_TYPE = "jobfit-aggregate-type";
+    /** Correlates every event in one pipeline run (e.g. a scrape) end to end, including into the ai-service's
+     *  logs via the {@code X-Run-Id} HTTP header. Carried in the MDC, not a method parameter, so it survives
+     *  the whole outbox-write -> relay -> consume chain without every call site having to thread it through. */
+    public static final String HEADER_RUN_ID = "jobfit-run-id";
+    public static final String MDC_RUN_ID = "runId";
 
     private Topics() {
     }

@@ -24,6 +24,7 @@
         <poi.version>5.5.1</poi.version>
         <aws-sdk.version>2.28.29</aws-sdk.version>
         <resilience4j.version>2.2.0</resilience4j.version>
+        <logstash-logback-encoder.version>8.0</logstash-logback-encoder.version>
     </properties>
 
     <dependencyManagement>
@@ -72,6 +73,13 @@
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <!-- JSON console logs (logback-spring.xml): every field including MDC (runId, see RunIdPropagationConfig)
+             comes out structured, so a log aggregator can filter/correlate on them instead of grepping text. -->
+        <dependency>
+            <groupId>net.logstash.logback</groupId>
+            <artifactId>logstash-logback-encoder</artifactId>
+            <version>${logstash-logback-encoder.version}</version>
         </dependency>
         <!-- Per-vendor circuit breaker around the scrape adapters (Phase 12): a vendor that's down stops
              getting hit on every job in that run, not just failing slowly job by job. -->

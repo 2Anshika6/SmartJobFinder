@@ -20,6 +20,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
+from app.logging_config import log_llm_usage
 from app.settings import settings
 from app.taxonomy import TAXONOMY
 
@@ -141,6 +142,7 @@ def llm_extract(jd_text: str, already_found: list[str]) -> JDExtraction | None:
             }],
             output_format=JDExtraction,
         )
+        log_llm_usage(logger, "jd_extract", getattr(response, "usage", None))
         return response.parsed_output
     except Exception:  # noqa: BLE001 - a flaky/expensive external call must never take the pipeline down
         logger.exception("LLM extraction failed; falling back to taxonomy-only result")

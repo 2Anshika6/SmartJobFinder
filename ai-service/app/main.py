@@ -1,12 +1,26 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import Field
 
 from app.extract import CamelModel, ExtractionResult, extract
+from app.logging_config import bind_run_id, configure_logging
 from app.resume_parse import ParsedResume, ParseUrlRequest, download, parse_resume
 from app.settings import settings
 from app.tailor import TailorRequest, TailorResult, tailor_resume
 
+configure_logging()
+
 app = FastAPI(title="JobFit AI service", version="0.1.0")
+
+
+@app.middleware("http")
+async def bind_run_id_middleware(request: Request, call_next):
+    """Phase 12: X-Run-Id is the Java side's pipeline_run id (see AiServiceClient), forwarded so this
+    service's logs for the request correlate with the Kafka event chain that triggered it."""
+    bind_run_id(request.headers.get("x-run-id"))
+    try:
+        return await call_next(request)
+    finally:
+        bind_run_id(None)
 
 
 @app.get("/health")

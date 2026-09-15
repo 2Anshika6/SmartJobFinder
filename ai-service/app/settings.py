@@ -15,5 +15,10 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     extraction_model: str = "claude-opus-5"
 
+    # USD per 1M tokens. 0 (the default) means llm_usage log lines carry token counts but costUsd stays 0.0 —
+    # set these to the plan's actual current price to get real dollar figures instead of a guessed constant.
+    llm_input_price_per_million: float = 0.0
+    llm_output_price_per_million: float = 0.0
+
 
 settings = Settings()

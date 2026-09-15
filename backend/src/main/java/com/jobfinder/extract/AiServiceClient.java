@@ -1,7 +1,9 @@
 package com.jobfinder.extract;
 
+import com.jobfinder.events.Topics;
 import com.jobfinder.resume.ResumeParseResponse;
 import com.jobfinder.resume.TailorResponse;
+import org.slf4j.MDC;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -34,6 +36,15 @@ public class AiServiceClient {
     public AiServiceClient(RestClient.Builder builder, AiServiceProperties properties) {
         this.client = builder.baseUrl(properties.baseUrl().toString())
                 .requestFactory(timeoutFactory(properties.requestTimeout()))
+                // Carries the current pipeline run's correlation id (set into MDC by RunIdPropagationConfig's
+                // listener interceptor) into the ai-service's own logs, so one runId traces the whole pipeline.
+                .requestInterceptor((request, body, execution) -> {
+                    String runId = MDC.get(Topics.MDC_RUN_ID);
+                    if (runId != null) {
+                        request.getHeaders().add("X-Run-Id", runId);
+                    }
+                    return execution.execute(request, body);
+                })
                 .build();
     }
 

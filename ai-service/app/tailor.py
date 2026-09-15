@@ -23,6 +23,7 @@ import logging
 from pydantic import Field
 
 from app.extract import CamelModel, deterministic_extract
+from app.logging_config import log_llm_usage
 from app.resume_parse import download, extract_text_from_docx
 from app.settings import settings
 
@@ -93,6 +94,7 @@ def _propose_edits(master_text: str, jd_text: str, required: list[str], preferre
         messages=[{"role": "user", "content": user_content}],
         output_format=LlmTailorEdits,
     )
+    log_llm_usage(logger, "resume_tailor", getattr(response, "usage", None))
     return response.parsed_output.edits if response.parsed_output else []
 
 

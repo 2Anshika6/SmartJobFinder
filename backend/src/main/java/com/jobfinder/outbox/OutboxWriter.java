@@ -3,7 +3,9 @@ package com.jobfinder.outbox;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobfinder.events.EventEnvelope;
+import com.jobfinder.events.Topics;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +34,7 @@ public class OutboxWriter {
         event.setEventKey(key);
         event.setAggregateType(aggregateType);
         event.setAggregateId(aggregateId);
+        event.setRunId(MDC.get(Topics.MDC_RUN_ID));
         EventEnvelope envelope = new EventEnvelope(event.getEventId(), eventType, SCHEMA_VERSION, Instant.now(),
                 objectMapper.valueToTree(payload));
         try {

@@ -58,4 +58,8 @@ public class OutboxEvent {
 
     @Column(nullable = false)
     private int attempts;
+
+    /** The pipeline_run this event traces back to (from MDC at enqueue time), or null outside any run. */
+    @Column(length = 100)
+    private String runId;
 }
