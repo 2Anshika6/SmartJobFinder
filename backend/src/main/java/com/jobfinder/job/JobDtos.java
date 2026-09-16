@@ -55,4 +55,13 @@ public final class JobDtos {
     /** {@code created} is false when an identical JD already existed for the company and that job was returned. */
     public record CreateJobResult(JobDetail job, boolean created) {
     }
+
+    public record FetchJobUrlRequest(@NotBlank String url) {
+    }
+
+    /** A preview, not a created job — nothing is persisted yet. The frontend pre-fills a CreateJobRequest form
+     *  from this so a bad title guess (from the page's &lt;title&gt; tag) can be fixed before the job is created,
+     *  since jobs are never editable afterward. */
+    public record JobUrlPreview(String title, String jdRaw, String sourceUrl) {
+    }
 }

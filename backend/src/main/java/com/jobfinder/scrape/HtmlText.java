@@ -1,13 +1,14 @@
 package com.jobfinder.scrape;
 
 /** Turns vendor-supplied HTML job descriptions into plain text — no extra dependency for what is, in effect,
- *  tag stripping plus a handful of entities. Good enough for hashing and keyword extraction, not a renderer. */
-final class HtmlText {
+ *  tag stripping plus a handful of entities. Good enough for hashing and keyword extraction, not a renderer.
+ *  Public: also reused by {@link com.jobfinder.job.JobUrlImportService} for a user-pasted job posting URL. */
+public final class HtmlText {
 
     private HtmlText() {
     }
 
-    static String toPlainText(String html) {
+    public static String toPlainText(String html) {
         if (html == null || html.isBlank()) {
             return "";
         }

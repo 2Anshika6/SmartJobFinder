@@ -7,7 +7,9 @@ import com.jobfinder.job.JobDtos.CreateJobResult;
 import com.jobfinder.job.JobDtos.JobDetail;
 import com.jobfinder.job.JobDtos.JobSummary;
 import com.jobfinder.job.JobDtos.SkillView;
+import com.jobfinder.job.pipeline.JobNormalized;
 import com.jobfinder.config.CacheConfig;
+import com.jobfinder.extract.JdExtractionService;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
@@ -36,6 +38,7 @@ public class JobService {
     private final JobTechRepository jobTechRepository;
     private final CompanyRepository companyRepository;
     private final JdbcClient jdbc;
+    private final JdExtractionService jdExtractionService;
 
     @Cacheable(CacheConfig.JOBS_OPEN)
     public List<JobSummary> listOpen() {
@@ -106,6 +109,17 @@ public class JobService {
         job.setMinYoe(request.minYoe());
         job.setMaxYoe(request.maxYoe());
         return new CreateJobResult(toDetail(jobRepository.saveAndFlush(job)), true);
+    }
+
+    /** A manually-added job skips the scrape pipeline entirely, so nothing would ever call the ai-service for
+     *  it otherwise. Deliberately its own transaction (called after createManual's has already committed, from
+     *  JobController): extract() makes a blocking HTTP call, and there's no reason to hold createManual's
+     *  transaction open for it. */
+    @Transactional
+    public void extractSkillsFor(Long jobId) {
+        Job job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new EntityNotFoundException("Job " + jobId + " not found"));
+        jdExtractionService.extract(new JobNormalized(job.getId(), job.getCompany().getId(), job.getJdHash()));
     }
 
     private JobDetail toDetail(Job job) {

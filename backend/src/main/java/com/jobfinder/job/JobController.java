@@ -1,8 +1,10 @@
 package com.jobfinder.job;
 
 import com.jobfinder.job.JobDtos.CreateJobRequest;
+import com.jobfinder.job.JobDtos.FetchJobUrlRequest;
 import com.jobfinder.job.JobDtos.JobDetail;
 import com.jobfinder.job.JobDtos.JobSummary;
+import com.jobfinder.job.JobDtos.JobUrlPreview;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,6 +29,7 @@ import java.util.List;
 public class JobController {
 
     private final JobService jobService;
+    private final JobUrlImportService jobUrlImportService;
 
     /**
      * Role-family filtering (Phase 5) is on by default - this is an engineering job feed, not a general one - and
@@ -44,10 +47,25 @@ public class JobController {
         return ResponseEntity.of(jobService.get(id));
     }
 
-    /** 201 when a new job was stored, 200 when the same JD already existed for that company. */
+    /** Fetches and extracts text from a job posting URL the user pasted in — a preview only, nothing is stored.
+     *  The frontend pre-fills the add-job form from this so a bad title guess can be fixed before submitting,
+     *  since jobs are never editable once created (see class doc). */
+    @PostMapping("/fetch-preview")
+    public JobUrlPreview fetchPreview(@Valid @RequestBody FetchJobUrlRequest request) {
+        return jobUrlImportService.fetchPreview(request.url());
+    }
+
+    /** 201 when a new job was stored, 200 when the same JD already existed for that company. A newly stored job
+     *  is extracted synchronously (skills, fit score) so it's immediately useful — unlike the bulk scrape
+     *  pipeline, this is one job at a time, so waiting a few seconds for the ai-service call is acceptable. */
     @PostMapping
     public ResponseEntity<JobDetail> addJob(@Valid @RequestBody CreateJobRequest request) {
         var result = jobService.createManual(request);
-        return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(result.job());
+        if (!result.created()) {
+            return ResponseEntity.ok(result.job());
+        }
+        Long jobId = result.job().summary().id();
+        jobService.extractSkillsFor(jobId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(jobService.get(jobId).orElseThrow());
     }
 }
