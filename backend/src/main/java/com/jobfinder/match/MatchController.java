@@ -1,5 +1,6 @@
 package com.jobfinder.match;
 
+import com.jobfinder.auth.CurrentUser;
 import com.jobfinder.match.MatchDtos.MatchView;
 import com.jobfinder.match.MatchDtos.RecomputeResult;
 import com.jobfinder.match.MatchDtos.SkillGapEntry;
@@ -23,16 +24,18 @@ public class MatchController {
     private final JobMatchRepository jobMatches;
     private final MatchingService matchingService;
     private final JdbcClient jdbc;
+    private final CurrentUser currentUser;
 
     @GetMapping("/api/matches")
     @Transactional(readOnly = true)
-    public List<MatchView> list(@RequestParam Long userId) {
-        return jobMatches.findByUserIdOrderByFitScoreDesc(userId).stream().map(MatchView::from).toList();
+    public List<MatchView> list() {
+        return jobMatches.findByUserIdOrderByFitScoreDesc(currentUser.id()).stream().map(MatchView::from).toList();
     }
 
     @GetMapping("/api/matches/{jobId}")
     @Transactional(readOnly = true)
-    public ResponseEntity<MatchView> get(@PathVariable Long jobId, @RequestParam Long userId) {
+    public ResponseEntity<MatchView> get(@PathVariable Long jobId) {
+        Long userId = currentUser.id();
         return jobMatches.findByJobIdAndUserIdAndScorerVersion(jobId, userId, FitScorer.VERSION)
                 .map(MatchView::from)
                 .map(ResponseEntity::ok)
@@ -42,7 +45,7 @@ public class MatchController {
 
     /** Ranked by how many open jobs each missing skill would unlock — the highest-leverage thing to learn next. */
     @GetMapping("/api/skill-gap")
-    public List<SkillGapEntry> skillGap(@RequestParam Long userId, @RequestParam(defaultValue = "20") int limit) {
+    public List<SkillGapEntry> skillGap(@RequestParam(defaultValue = "20") int limit) {
         return jdbc.sql("""
                         SELECT skill, count(*) AS job_count
                         FROM job_match jm, unnest(jm.missing_skills) AS skill
@@ -51,7 +54,7 @@ public class MatchController {
                         ORDER BY job_count DESC, skill ASC
                         LIMIT :limit
                         """)
-                .param("userId", userId)
+                .param("userId", currentUser.id())
                 .param("scorerVersion", FitScorer.VERSION)
                 .param("limit", limit)
                 .query((rs, n) -> new SkillGapEntry(rs.getString("skill"), rs.getLong("job_count")))
@@ -61,7 +64,8 @@ public class MatchController {
     /** Manual "recalculate" for the UI — the same work profile.updated triggers automatically, run synchronously
      *  since it's pure local computation with no external calls. */
     @PostMapping("/api/matches/recompute")
-    public RecomputeResult recompute(@RequestParam Long userId) {
+    public RecomputeResult recompute() {
+        Long userId = currentUser.id();
         return new RecomputeResult(userId, matchingService.recomputeForUser(userId));
     }
 }

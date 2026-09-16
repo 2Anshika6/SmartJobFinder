@@ -12,8 +12,8 @@ import com.jobfinder.job.JobTech;
 import com.jobfinder.job.JobTechRepository;
 import com.jobfinder.job.JdHasher;
 import com.jobfinder.job.RequirementLevel;
-import com.jobfinder.profile.ProfileDtos.UpsertProfileRequest;
-import com.jobfinder.profile.UserProfileService;
+import com.jobfinder.profile.ProfileTestSupport;
+import com.jobfinder.profile.UserProfileRepository;
 import com.jobfinder.resume.ResumeDtos.ResumeVariantView;
 import com.jobfinder.resume.ResumeService;
 import com.jobfinder.resume.ResumeTailorService;
@@ -73,7 +73,7 @@ class AtsDeltaTest {
         SERVER.stop(0);
     }
 
-    @Autowired UserProfileService profileService;
+    @Autowired UserProfileRepository profiles;
     @Autowired ResumeService resumeService;
     @Autowired ResumeTailorService tailorService;
     @Autowired CompanyRepository companies;
@@ -85,8 +85,7 @@ class AtsDeltaTest {
     @Test
     void tailoringImprovesTheAtsScoreAndTheDeltaReflectsIt() throws Exception {
         String tag = UUID.randomUUID().toString();
-        long userId = profileService.upsert(new UpsertProfileRequest("Delta Test User",
-                "delta" + tag + "@example.com", null, null, null)).id();
+        long userId = ProfileTestSupport.create(profiles, "Delta Test User", "delta" + tag + "@example.com").getId();
         var file = new MockMultipartFile("file", "resume.docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 ("resume bytes " + tag).getBytes(StandardCharsets.UTF_8));
@@ -112,9 +111,9 @@ class AtsDeltaTest {
 
         ResumeVariantView requested = tailorService.requestTailoring(job.getId(), userId);
         tailorService.processTailoring(requested.id(), job.getId(), userId);
-        ScanView after = scanService.scanVariantAfter(requested.id());
+        ScanView after = scanService.scanVariantAfter(requested.id(), userId);
 
-        AtsDeltaView delta = scanService.delta(job.getId());
+        AtsDeltaView delta = scanService.delta(job.getId(), userId);
         assertThat(delta.beforeScore()).isEqualByComparingTo(before.totalScore());
         assertThat(delta.afterScore()).isEqualByComparingTo(after.totalScore());
         assertThat(delta.delta()).isPositive();
@@ -125,8 +124,7 @@ class AtsDeltaTest {
     @Test
     void refusesToCompareScansFromDifferentScorerVersions() throws Exception {
         String tag = UUID.randomUUID().toString();
-        long userId = profileService.upsert(new UpsertProfileRequest("Mismatch Test User",
-                "mismatch" + tag + "@example.com", null, null, null)).id();
+        long userId = ProfileTestSupport.create(profiles, "Mismatch Test User", "mismatch" + tag + "@example.com").getId();
         var file = new MockMultipartFile("file", "resume.docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 ("resume bytes " + tag).getBytes(StandardCharsets.UTF_8));
@@ -150,10 +148,10 @@ class AtsDeltaTest {
 
         ResumeVariantView requested = tailorService.requestTailoring(job.getId(), userId);
         tailorService.processTailoring(requested.id(), job.getId(), userId);
-        scanService.scanVariantAfter(requested.id());
+        scanService.scanVariantAfter(requested.id(), userId);
 
         Long jobId = job.getId();
-        assertThatThrownBy(() -> scanService.delta(jobId)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> scanService.delta(jobId, userId)).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static void handleParse(HttpExchange ex) throws IOException {

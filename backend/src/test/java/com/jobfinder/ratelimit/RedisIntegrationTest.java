@@ -1,6 +1,7 @@
 package com.jobfinder.ratelimit;
 
 import com.jobfinder.TestcontainersConfiguration;
+import com.jobfinder.auth.JwtService;
 import com.jobfinder.config.CacheConfig;
 import com.jobfinder.ratelimit.TokenBucketRateLimiter.Limit;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.UUID;
 
+import static com.jobfinder.auth.AuthTestSupport.authAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -28,6 +30,7 @@ class RedisIntegrationTest {
     @Autowired TokenBucketRateLimiter limiter;
     @Autowired StringRedisTemplate redis;
     @Autowired MockMvc mvc;
+    @Autowired JwtService jwt;
 
     @Test
     void bucketAllowsBurstThenMakesCallersWait() {
@@ -57,16 +60,17 @@ class RedisIntegrationTest {
     @Test
     void companyListIsCachedInRedisAndEvictedAfterAWrite() throws Exception {
         String cacheKey = "cache:" + CacheConfig.COMPANIES + "::SimpleKey []";
-        mvc.perform(get("/api/companies")).andExpect(status().isOk());
+        mvc.perform(get("/api/companies").with(authAs(jwt, 1L))).andExpect(status().isOk());
         assertThat(redis.hasKey(cacheKey)).isTrue();
 
         String name = "Cache Test Co " + UUID.randomUUID();
-        mvc.perform(post("/api/companies").contentType(MediaType.APPLICATION_JSON).content("{\"name\": \"" + name + "\"}"))
+        mvc.perform(post("/api/companies").with(authAs(jwt, 1L)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"" + name + "\"}"))
                 .andExpect(status().isCreated());
         assertThat(redis.hasKey(cacheKey)).isFalse();
 
         // The next read sees the new company, i.e. the cache was not serving stale data.
-        mvc.perform(get("/api/companies"))
+        mvc.perform(get("/api/companies").with(authAs(jwt, 1L)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.name == '" + name + "')]").exists());
     }

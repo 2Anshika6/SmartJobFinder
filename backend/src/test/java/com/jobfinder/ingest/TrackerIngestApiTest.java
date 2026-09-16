@@ -1,6 +1,7 @@
 package com.jobfinder.ingest;
 
 import com.jobfinder.TestcontainersConfiguration;
+import com.jobfinder.auth.JwtService;
 import com.jobfinder.company.CompanyRepository;
 import com.jobfinder.pipeline.PipelineRunRepository;
 import com.jobfinder.pipeline.PipelineRunStatus;
@@ -21,6 +22,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static com.jobfinder.auth.AuthTestSupport.authAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -50,11 +52,12 @@ class TrackerIngestApiTest {
     @Autowired MockMvc mvc;
     @Autowired CompanyRepository companies;
     @Autowired PipelineRunRepository runs;
+    @Autowired JwtService jwt;
 
     @Test
     @Order(1)
     void firstImportCreatesEveryCompany() throws Exception {
-        mvc.perform(post("/api/ingest/tracker"))
+        mvc.perform(post("/api/ingest/tracker").with(authAs(jwt, 1L)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rowsRead").value(3))
                 .andExpect(jsonPath("$.created").value(3))
@@ -70,7 +73,7 @@ class TrackerIngestApiTest {
     @Test
     @Order(2)
     void secondImportOfTheSameFileIsANoOp() throws Exception {
-        mvc.perform(post("/api/ingest/tracker"))
+        mvc.perform(post("/api/ingest/tracker").with(authAs(jwt, 1L)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.created").value(0))
                 .andExpect(jsonPath("$.updated").value(0))
@@ -91,7 +94,8 @@ class TrackerIngestApiTest {
                 .writeTo(trackerDir.resolve("edited.xlsx")));
 
         mvc.perform(multipart("/api/ingest/tracker").file(new MockMultipartFile("file", "tracker.xlsx",
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", edited)))
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", edited))
+                        .with(authAs(jwt, 1L)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.created").value(1))
                 .andExpect(jsonPath("$.updated").value(1))
@@ -105,7 +109,8 @@ class TrackerIngestApiTest {
     @Order(4)
     void garbageUploadIs400AndRecordedAsFailedRun() throws Exception {
         mvc.perform(multipart("/api/ingest/tracker")
-                        .file(new MockMultipartFile("file", "tracker.xlsx", "application/octet-stream", "nope".getBytes())))
+                        .file(new MockMultipartFile("file", "tracker.xlsx", "application/octet-stream", "nope".getBytes()))
+                        .with(authAs(jwt, 1L)))
                 .andExpect(status().isBadRequest());
 
         assertThat(runs.findTop20ByOrderByStartedAtDesc().get(0).getStatus()).isEqualTo(PipelineRunStatus.FAILED);

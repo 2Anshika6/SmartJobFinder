@@ -50,14 +50,14 @@ public class AtsScanService {
         List<JobTech> skills = jobTech.findByJobIdOrderByRequirementAscSkillAsc(jobId);
 
         AtsScorer.Result result = scorer.score(buildInputFromMaster(master, job, skills));
-        return ScanView.from(scans.save(newScan(job, ResumeRef.MASTER, null, ScanPhase.BEFORE, result)));
+        return ScanView.from(scans.save(newScan(job, userId, ResumeRef.MASTER, null, ScanPhase.BEFORE, result)));
     }
 
     /** The variant must already be PASSED and uploaded (Phase 9) — there is nothing to scan otherwise. Re-parses
      *  the tailored .docx fresh (the same ai-service call Phase 7 uses) rather than trusting any cached text,
      *  since the whole point is to see the document as it will actually reach an ATS. */
     @Transactional
-    public ScanView scanVariantAfter(Long variantId) {
+    public ScanView scanVariantAfter(Long variantId, Long userId) {
         ResumeVariant variant = resumeVariants.findById(variantId)
                 .orElseThrow(() -> new EntityNotFoundException("Resume variant " + variantId + " not found"));
         if (variant.getClaimGuardStatus() != ClaimGuardStatus.PASSED || variant.getS3Key() == null) {
@@ -71,21 +71,21 @@ public class AtsScanService {
         ResumeParseResponse parsed = aiServiceClient.parseResume(presignedUrl, DOCX_CONTENT_TYPE, "variant.docx");
         AtsScorer.Result result = scorer.score(buildInputFromParsed(parsed, job, skills));
 
-        return ScanView.from(scans.save(newScan(job, ResumeRef.VARIANT, variant, ScanPhase.AFTER, result)));
+        return ScanView.from(scans.save(newScan(job, userId, ResumeRef.VARIANT, variant, ScanPhase.AFTER, result)));
     }
 
     @Transactional(readOnly = true)
-    public List<ScanView> history(Long jobId) {
-        return scans.findByJobIdOrderByScannedAtAsc(jobId).stream().map(ScanView::from).toList();
+    public List<ScanView> history(Long jobId, Long userId) {
+        return scans.findByJobIdAndUserIdOrderByScannedAtAsc(jobId, userId).stream().map(ScanView::from).toList();
     }
 
     /** Refuses to compare scans computed by different scorer versions — a re-tuned scorer makes the numbers
      *  incomparable, not just different (docs/PLAN.md, Phase 10). */
     @Transactional(readOnly = true)
-    public AtsDeltaView delta(Long jobId) {
-        AtsScan before = scans.findFirstByJobIdAndPhaseOrderByScannedAtDesc(jobId, ScanPhase.BEFORE)
+    public AtsDeltaView delta(Long jobId, Long userId) {
+        AtsScan before = scans.findFirstByJobIdAndUserIdAndPhaseOrderByScannedAtDesc(jobId, userId, ScanPhase.BEFORE)
                 .orElseThrow(() -> new EntityNotFoundException("No BEFORE (master) ATS scan yet for job " + jobId));
-        AtsScan after = scans.findFirstByJobIdAndPhaseOrderByScannedAtDesc(jobId, ScanPhase.AFTER)
+        AtsScan after = scans.findFirstByJobIdAndUserIdAndPhaseOrderByScannedAtDesc(jobId, userId, ScanPhase.AFTER)
                 .orElseThrow(() -> new EntityNotFoundException(
                         "No AFTER (tailored variant) ATS scan yet for job " + jobId));
         if (!before.getScorerVersion().equals(after.getScorerVersion())) {
@@ -98,10 +98,11 @@ public class AtsScanService {
                 before.getScorerVersion());
     }
 
-    private static AtsScan newScan(Job job, ResumeRef ref, ResumeVariant variant, ScanPhase phase,
+    private static AtsScan newScan(Job job, Long userId, ResumeRef ref, ResumeVariant variant, ScanPhase phase,
                                    AtsScorer.Result result) {
         AtsScan scan = new AtsScan();
         scan.setJob(job);
+        scan.setUserId(userId);
         scan.setResumeRef(ref);
         scan.setVariant(variant);
         scan.setPhase(phase);

@@ -2,6 +2,7 @@ package com.jobfinder.application;
 
 import com.jobfinder.application.ApplicationDtos.ApplicationView;
 import com.jobfinder.application.ApplicationDtos.UpsertApplicationRequest;
+import com.jobfinder.auth.CurrentUser;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -19,19 +20,20 @@ import java.util.List;
 public class ApplicationController {
 
     private final ApplicationService applicationService;
+    private final CurrentUser currentUser;
 
     @PutMapping("/api/jobs/{jobId}/application")
     public ApplicationView upsert(@PathVariable Long jobId, @Valid @RequestBody UpsertApplicationRequest request) {
-        return applicationService.upsert(jobId, request);
+        return applicationService.upsert(jobId, currentUser.id(), request);
     }
 
     @GetMapping("/api/jobs/{jobId}/application")
     public ResponseEntity<ApplicationView> get(@PathVariable Long jobId) {
-        return ResponseEntity.of(applicationService.get(jobId));
+        return ResponseEntity.of(applicationService.get(jobId, currentUser.id()));
     }
 
     @GetMapping("/api/applications")
     public List<ApplicationView> list(@RequestParam(required = false) ApplicationStatus status) {
-        return applicationService.list(status);
+        return applicationService.list(currentUser.id(), status);
     }
 }

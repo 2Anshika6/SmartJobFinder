@@ -10,8 +10,8 @@ import com.jobfinder.job.JobTech;
 import com.jobfinder.job.JobTechRepository;
 import com.jobfinder.job.JdHasher;
 import com.jobfinder.job.RequirementLevel;
-import com.jobfinder.profile.ProfileDtos.UpsertProfileRequest;
-import com.jobfinder.profile.UserProfileService;
+import com.jobfinder.profile.ProfileTestSupport;
+import com.jobfinder.profile.UserProfileRepository;
 import com.jobfinder.resume.ResumeDtos.ResumeVariantView;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -67,7 +67,7 @@ class ResumeTailorTest {
         SERVER.stop(0);
     }
 
-    @Autowired UserProfileService profileService;
+    @Autowired UserProfileRepository profiles;
     @Autowired ResumeService resumeService;
     @Autowired CompanyRepository companies;
     @Autowired JobRepository jobs;
@@ -121,8 +121,7 @@ class ResumeTailorTest {
 
     private long userWithResume() throws Exception {
         String tag = UUID.randomUUID().toString();
-        long userId = profileService.upsert(new UpsertProfileRequest("Tailor Test User",
-                "tailor" + tag + "@example.com", null, null, null)).id();
+        long userId = ProfileTestSupport.create(profiles, "Tailor Test User", "tailor" + tag + "@example.com").getId();
         var file = new MockMultipartFile("file", "resume.docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 ("resume bytes " + tag).getBytes(StandardCharsets.UTF_8));

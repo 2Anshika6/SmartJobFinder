@@ -26,12 +26,13 @@ public class ApplicationService {
     private final ResumeVariantRepository resumeVariants;
 
     @Transactional
-    public ApplicationView upsert(Long jobId, UpsertApplicationRequest request) {
-        JobApplication application = applications.findByJobId(jobId).orElseGet(() -> {
+    public ApplicationView upsert(Long jobId, Long userId, UpsertApplicationRequest request) {
+        JobApplication application = applications.findByJobIdAndUserId(jobId, userId).orElseGet(() -> {
             Job job = jobs.findById(jobId)
                     .orElseThrow(() -> new EntityNotFoundException("Job " + jobId + " not found"));
             JobApplication created = new JobApplication();
             created.setJob(job);
+            created.setUserId(userId);
             return created;
         });
 
@@ -51,12 +52,14 @@ public class ApplicationService {
         return ApplicationView.from(applications.save(application));
     }
 
-    public List<ApplicationView> list(ApplicationStatus status) {
-        List<JobApplication> found = status == null ? applications.findAll() : applications.findByStatus(status);
+    public List<ApplicationView> list(Long userId, ApplicationStatus status) {
+        List<JobApplication> found = status == null
+                ? applications.findByUserId(userId)
+                : applications.findByUserIdAndStatus(userId, status);
         return found.stream().map(ApplicationView::from).toList();
     }
 
-    public Optional<ApplicationView> get(Long jobId) {
-        return applications.findByJobId(jobId).map(ApplicationView::from);
+    public Optional<ApplicationView> get(Long jobId, Long userId) {
+        return applications.findByJobIdAndUserId(jobId, userId).map(ApplicationView::from);
     }
 }

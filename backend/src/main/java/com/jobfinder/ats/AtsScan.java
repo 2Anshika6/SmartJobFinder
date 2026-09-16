@@ -45,6 +45,11 @@ public class AtsScan {
     @JoinColumn(name = "job_id")
     private Job job;
 
+    /** Whose scan this is — plain id, not a relation, matching job_match/user_skill's convention. Two accounts
+     *  can scan the same job's master resume without colliding. */
+    @Column(nullable = false)
+    private Long userId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private ResumeRef resumeRef;

@@ -21,7 +21,7 @@ class JobfinderApplicationTests {
 
     @Test
     void migrationsApplyAndEntitiesMatchSchema() {
-        assertThat(flyway.info().applied()).hasSize(7);
+        assertThat(flyway.info().applied()).hasSize(10);
         assertThat(flyway.info().pending()).isEmpty();
     }
 }

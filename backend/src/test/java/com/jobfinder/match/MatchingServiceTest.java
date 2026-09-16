@@ -2,6 +2,7 @@ package com.jobfinder.match;
 
 import com.jayway.jsonpath.JsonPath;
 import com.jobfinder.TestcontainersConfiguration;
+import com.jobfinder.auth.JwtService;
 import com.jobfinder.company.Company;
 import com.jobfinder.company.CompanyRepository;
 import com.jobfinder.job.EmploymentType;
@@ -12,8 +13,8 @@ import com.jobfinder.job.JobTechRepository;
 import com.jobfinder.job.JdHasher;
 import com.jobfinder.job.RemoteType;
 import com.jobfinder.job.RequirementLevel;
-import com.jobfinder.profile.ProfileDtos.UpsertProfileRequest;
-import com.jobfinder.profile.UserProfileService;
+import com.jobfinder.profile.ProfileTestSupport;
+import com.jobfinder.profile.UserProfileRepository;
 import com.jobfinder.profile.UserSkill;
 import com.jobfinder.profile.UserSkillRepository;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 import java.util.UUID;
 
+import static com.jobfinder.auth.AuthTestSupport.authAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -47,15 +49,16 @@ class MatchingServiceTest {
     @Autowired JobRepository jobs;
     @Autowired JobTechRepository jobTech;
     @Autowired UserSkillRepository userSkills;
-    @Autowired UserProfileService profileService;
+    @Autowired UserProfileRepository profiles;
     @Autowired JobMatchRepository jobMatches;
     @Autowired MockMvc mvc;
+    @Autowired JwtService jwt;
 
     @Test
     void recomputeForUserScoresEveryOpenJobAndSkillGapRanksByImpact() throws Exception {
         String tag = UUID.randomUUID().toString();
-        Long userId = profileService.upsert(new UpsertProfileRequest("Match Test User",
-                "match" + tag + "@example.com", java.math.BigDecimal.valueOf(4), null, null)).id();
+        Long userId = ProfileTestSupport.create(profiles, "Match Test User", "match" + tag + "@example.com",
+                java.math.BigDecimal.valueOf(4)).getId();
         userSkills.save(skill(userId, "Java", (short) 5));
 
         Job strongJob = job(tag + "-strong", "Java Engineer", List.of(req("Java")));
@@ -73,26 +76,25 @@ class MatchingServiceTest {
                 .findByJobIdAndUserIdAndScorerVersion(gapJob.getId(), userId, FitScorer.VERSION).orElseThrow();
         assertThat(gapMatch.getMissingSkills()).containsExactlyInAnyOrder("Rust", "WebAssembly");
 
-        mvc.perform(get("/api/matches").param("userId", String.valueOf(userId)))
+        mvc.perform(get("/api/matches").with(authAs(jwt, userId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(scored));
 
-        String detail = mvc.perform(get("/api/matches/{jobId}", strongJob.getId())
-                        .param("userId", String.valueOf(userId)))
+        String detail = mvc.perform(get("/api/matches/{jobId}", strongJob.getId()).with(authAs(jwt, userId)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat((List<String>) JsonPath.read(detail, "$.matchedSkills")).contains("Java");
 
         // Both gap-job skills are missing for exactly one open job each (this test's own two jobs, plus
         // whatever unrelated jobs other tests leave behind) — assert presence and count, never an exact total.
-        String skillGap = mvc.perform(get("/api/skill-gap").param("userId", String.valueOf(userId)))
+        String skillGap = mvc.perform(get("/api/skill-gap").with(authAs(jwt, userId)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         List<String> gapSkills = JsonPath.read(skillGap, "$[*].skill");
         assertThat(gapSkills).contains("Rust", "WebAssembly");
 
         // The manual recompute endpoint does the same work synchronously.
-        mvc.perform(post("/api/matches/recompute").param("userId", String.valueOf(userId)))
+        mvc.perform(post("/api/matches/recompute").with(authAs(jwt, userId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.jobsScored").value(org.hamcrest.Matchers.greaterThanOrEqualTo(2)));
     }

@@ -1,5 +1,6 @@
 package com.jobfinder.resume;
 
+import com.jobfinder.auth.CurrentUser;
 import com.jobfinder.resume.ResumeDtos.ResumeVariantView;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -8,7 +9,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -17,12 +17,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class ResumeVariantController {
 
     private final ResumeTailorService tailorService;
+    private final CurrentUser currentUser;
 
     /** Starts tailoring asynchronously (a Kafka round trip through the ai-service); poll GET for the result. */
     @PostMapping("/api/jobs/{jobId}/tailor")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public ResumeVariantView tailor(@PathVariable Long jobId, @RequestParam Long userId) {
-        return tailorService.requestTailoring(jobId, userId);
+    public ResumeVariantView tailor(@PathVariable Long jobId) {
+        return tailorService.requestTailoring(jobId, currentUser.id());
     }
 
     @GetMapping("/api/resume/variants/{id}")

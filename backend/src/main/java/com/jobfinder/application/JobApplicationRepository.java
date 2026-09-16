@@ -7,7 +7,9 @@ import java.util.Optional;
 
 public interface JobApplicationRepository extends JpaRepository<JobApplication, Long> {
 
-    Optional<JobApplication> findByJobId(Long jobId);
+    Optional<JobApplication> findByJobIdAndUserId(Long jobId, Long userId);
 
-    List<JobApplication> findByStatus(ApplicationStatus status);
+    List<JobApplication> findByUserId(Long userId);
+
+    List<JobApplication> findByUserIdAndStatus(Long userId, ApplicationStatus status);
 }

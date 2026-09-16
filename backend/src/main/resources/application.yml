@@ -103,6 +103,10 @@ resilience4j:
         permitted-number-of-calls-in-half-open-state: 2
 
 jobfit:
+  auth:
+    # No default: an unset JWT_SECRET fails startup loudly instead of signing tokens with a guessable key.
+    secret: ${JWT_SECRET}
+    expiry: ${JWT_EXPIRY:7d}
   tracker:
     # Read-only input. The importer copies it to a temp file first and never writes to it.
     path: ${JOBFIT_TRACKER_PATH:${user.home}/Desktop/job_search_tracker.xlsx}

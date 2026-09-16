@@ -5,7 +5,7 @@ import com.jobfinder.outbox.OutboxWriter;
 import com.jobfinder.profile.ProfileDtos.ConfirmSkillRequest;
 import com.jobfinder.profile.ProfileDtos.ProfileView;
 import com.jobfinder.profile.ProfileDtos.SkillView;
-import com.jobfinder.profile.ProfileDtos.UpsertProfileRequest;
+import com.jobfinder.profile.ProfileDtos.UpdateProfileRequest;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -24,25 +24,22 @@ public class UserProfileService {
     private final UserSkillRepository skills;
     private final OutboxWriter outbox;
 
+    /** Editing your own profile — the row itself was created at registration (see AuthService), so this only
+     *  ever updates an existing one. */
     @Transactional
-    public ProfileView upsert(UpsertProfileRequest request) {
-        UserProfile profile = profiles.findByEmailIgnoreCase(request.email()).orElseGet(UserProfile::new);
+    public ProfileView updateProfile(Long userId, UpdateProfileRequest request) {
+        UserProfile profile = profiles.findById(userId)
+                .orElseThrow(() -> new EntityNotFoundException("Profile " + userId + " not found"));
         profile.setName(request.name());
-        profile.setEmail(request.email());
         profile.setTotalYoe(request.totalYoe());
         profile.setTargetRoles(request.targetRoles() == null ? List.of() : request.targetRoles());
         profile.setTargetLocations(request.targetLocations() == null ? List.of() : request.targetLocations());
-        profile = profiles.save(profile);
         publishUpdated(profile.getId());
         return ProfileView.from(profile);
     }
 
     public Optional<ProfileView> get(Long id) {
         return profiles.findById(id).map(ProfileView::from);
-    }
-
-    public List<ProfileView> list() {
-        return profiles.findAll().stream().map(ProfileView::from).toList();
     }
 
     public List<SkillView> listSkills(Long userId) {

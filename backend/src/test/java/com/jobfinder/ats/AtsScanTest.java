@@ -10,8 +10,8 @@ import com.jobfinder.job.JobTech;
 import com.jobfinder.job.JobTechRepository;
 import com.jobfinder.job.JdHasher;
 import com.jobfinder.job.RequirementLevel;
-import com.jobfinder.profile.ProfileDtos.UpsertProfileRequest;
-import com.jobfinder.profile.UserProfileService;
+import com.jobfinder.profile.ProfileTestSupport;
+import com.jobfinder.profile.UserProfileRepository;
 import com.jobfinder.resume.ResumeService;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -62,7 +62,7 @@ class AtsScanTest {
         SERVER.stop(0);
     }
 
-    @Autowired UserProfileService profileService;
+    @Autowired UserProfileRepository profiles;
     @Autowired ResumeService resumeService;
     @Autowired CompanyRepository companies;
     @Autowired JobRepository jobs;
@@ -72,8 +72,7 @@ class AtsScanTest {
     @Test
     void scansTheUploadedMasterResumeAgainstAJob() throws Exception {
         String tag = UUID.randomUUID().toString();
-        Long userId = profileService.upsert(new UpsertProfileRequest("Ats Test User",
-                "ats" + tag + "@example.com", null, null, null)).id();
+        Long userId = ProfileTestSupport.create(profiles, "Ats Test User", "ats" + tag + "@example.com").getId();
         var file = new MockMultipartFile("file", "resume.docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 ("resume bytes " + tag).getBytes(StandardCharsets.UTF_8));
@@ -105,7 +104,7 @@ class AtsScanTest {
         assertThat(scan.resumeRef()).isEqualTo(ResumeRef.MASTER);
         assertThat(scan.phase()).isEqualTo(ScanPhase.BEFORE);
         assertThat(scan.missingKeywords()).containsExactly("Rust");
-        assertThat(scanService.history(job.getId())).extracting(AtsScanDtos.ScanView::id).contains(scan.id());
+        assertThat(scanService.history(job.getId(), userId)).extracting(AtsScanDtos.ScanView::id).contains(scan.id());
     }
 
     private static void handleParse(HttpExchange ex) throws IOException {

@@ -3,7 +3,8 @@ package com.jobfinder.resume;
 import com.jobfinder.S3TestConfiguration;
 import com.jobfinder.TestcontainersConfiguration;
 import com.jobfinder.profile.ProfileDtos.SkillView;
-import com.jobfinder.profile.ProfileDtos.UpsertProfileRequest;
+import com.jobfinder.profile.ProfileTestSupport;
+import com.jobfinder.profile.UserProfileRepository;
 import com.jobfinder.profile.UserProfileService;
 import com.jobfinder.resume.ResumeDtos.ResumeMasterView;
 import com.sun.net.httpserver.HttpExchange;
@@ -61,11 +62,11 @@ class ResumeUploadTest {
 
     @Autowired ResumeService resumeService;
     @Autowired UserProfileService profileService;
+    @Autowired UserProfileRepository profiles;
 
     @Test
     void uploadsParsesSeedsSkillsAndIsIdempotentOnContent() throws Exception {
-        Long userId = profileService.upsert(new UpsertProfileRequest("Jane Doe",
-                "jane" + UUID.randomUUID() + "@example.com", null, null, null)).id();
+        Long userId = ProfileTestSupport.create(profiles, "Jane Doe").getId();
         byte[] content = ("A resume, content varies per test run " + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
         var file = new MockMultipartFile("file", "resume.docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document", content);
@@ -89,8 +90,7 @@ class ResumeUploadTest {
 
     @Test
     void rejectsUnsupportedFileTypes() {
-        Long userId = profileService.upsert(new UpsertProfileRequest("John Roe",
-                "john" + UUID.randomUUID() + "@example.com", null, null, null)).id();
+        Long userId = ProfileTestSupport.create(profiles, "John Roe").getId();
         var file = new MockMultipartFile("file", "resume.txt", "text/plain", "hi".getBytes(StandardCharsets.UTF_8));
 
         assertThatThrownBy(() -> resumeService.upload(userId, file)).isInstanceOf(IllegalArgumentException.class);

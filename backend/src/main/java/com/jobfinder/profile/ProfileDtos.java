@@ -1,6 +1,5 @@
 package com.jobfinder.profile;
 
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -15,11 +14,10 @@ public final class ProfileDtos {
     private ProfileDtos() {
     }
 
-    /** Upsert by email — idempotent, like the tracker importer, since this is a personal single-user tool the
-     *  user re-runs setup against rather than a signup form. */
-    public record UpsertProfileRequest(
+    /** Editing your own profile. Email isn't here — it's the login identity, changed via account settings
+     *  (not built yet), not this form. */
+    public record UpdateProfileRequest(
             @NotBlank @jakarta.validation.constraints.Size(max = 200) String name,
-            @NotBlank @Email String email,
             BigDecimal totalYoe,
             List<String> targetRoles,
             List<String> targetLocations) {
@@ -28,7 +26,7 @@ public final class ProfileDtos {
     public record ProfileView(Long id, String name, String email, BigDecimal totalYoe, List<String> targetRoles,
                               List<String> targetLocations) {
 
-        static ProfileView from(UserProfile p) {
+        public static ProfileView from(UserProfile p) {
             return new ProfileView(p.getId(), p.getName(), p.getEmail(), p.getTotalYoe(), p.getTargetRoles(),
                     p.getTargetLocations());
         }

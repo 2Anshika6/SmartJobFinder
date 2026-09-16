@@ -7,7 +7,7 @@ import java.util.Optional;
 
 public interface AtsScanRepository extends JpaRepository<AtsScan, Long> {
 
-    List<AtsScan> findByJobIdOrderByScannedAtAsc(Long jobId);
+    List<AtsScan> findByJobIdAndUserIdOrderByScannedAtAsc(Long jobId, Long userId);
 
-    Optional<AtsScan> findFirstByJobIdAndPhaseOrderByScannedAtDesc(Long jobId, ScanPhase phase);
+    Optional<AtsScan> findFirstByJobIdAndUserIdAndPhaseOrderByScannedAtDesc(Long jobId, Long userId, ScanPhase phase);
 }

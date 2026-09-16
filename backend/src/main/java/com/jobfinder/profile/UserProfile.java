@@ -37,6 +37,11 @@ public class UserProfile {
 
     private BigDecimal totalYoe;
 
+    /** Null for dev-era profiles created before login existed — they can't authenticate again. Never returned
+     *  in any DTO; only {@link com.jobfinder.auth.AuthService} ever reads or writes it. */
+    @Column(length = 200)
+    private String passwordHash;
+
     @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(nullable = false)
     private List<String> targetRoles = new ArrayList<>();

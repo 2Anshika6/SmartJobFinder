@@ -33,8 +33,12 @@ public class JobApplication {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "job_id", unique = true)
+    @JoinColumn(name = "job_id")
     private Job job;
+
+    /** Whose tracking record this is — plain id, not a relation, matching job_match/user_skill's convention. */
+    @Column(nullable = false)
+    private Long userId;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "variant_id")
