@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 
-/** Consumes {@code resume.tailor.requested}. An ai-service outage, timeout, or missing ANTHROPIC_API_KEY
+/** Consumes {@code resume.tailor.requested}. An ai-service outage, timeout, or missing GEMINI_API_KEY
  *  (503) is retryable — the key may be configured before the next attempt; a malformed event or unknown
  *  variant/job goes straight to the DLQ. */
 @Slf4j

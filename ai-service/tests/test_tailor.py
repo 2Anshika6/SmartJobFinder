@@ -25,13 +25,13 @@ def _request() -> TailorRequest:
 
 
 def test_tailor_resume_without_api_key_raises(monkeypatch) -> None:
-    monkeypatch.setattr("app.tailor.settings.anthropic_api_key", None)
+    monkeypatch.setattr("app.tailor.settings.gemini_api_key", None)
     with pytest.raises(RuntimeError):
         tailor_resume(_request())
 
 
 def test_tailor_endpoint_returns_503_without_api_key(monkeypatch) -> None:
-    monkeypatch.setattr("app.tailor.settings.anthropic_api_key", None)
+    monkeypatch.setattr("app.tailor.settings.gemini_api_key", None)
     response = TestClient(app).post("/resume/tailor", json={
         "jdText": "x", "resumeUrl": "https://example.com/r.docx",
     })
@@ -39,7 +39,7 @@ def test_tailor_endpoint_returns_503_without_api_key(monkeypatch) -> None:
 
 
 def test_tailor_resume_applies_edits_when_claim_guard_passes(monkeypatch) -> None:
-    monkeypatch.setattr("app.tailor.settings.anthropic_api_key", "test-key")
+    monkeypatch.setattr("app.tailor.settings.gemini_api_key", "test-key")
     monkeypatch.setattr("app.tailor.download", lambda url: (_sample_docx_bytes(), None))
     # "Kubernetes" is in the approved skill list, so this edit is allowed.
     edit = TailorEdit(section="Experience", original="Built a Python service using Docker.",
@@ -57,7 +57,7 @@ def test_tailor_resume_applies_edits_when_claim_guard_passes(monkeypatch) -> Non
 
 
 def test_tailor_resume_rejects_and_never_produces_a_file_when_a_claim_is_hallucinated(monkeypatch) -> None:
-    monkeypatch.setattr("app.tailor.settings.anthropic_api_key", "test-key")
+    monkeypatch.setattr("app.tailor.settings.gemini_api_key", "test-key")
     monkeypatch.setattr("app.tailor.download", lambda url: (_sample_docx_bytes(), None))
     # "Rust" is neither in the master resume nor in the approved skill list: a hallucination on both attempts.
     hallucinated = TailorEdit(section="Experience", original="Built a Python service using Docker.",
@@ -73,7 +73,7 @@ def test_tailor_resume_rejects_and_never_produces_a_file_when_a_claim_is_halluci
 
 
 def test_tailor_resume_recovers_after_one_retry(monkeypatch) -> None:
-    monkeypatch.setattr("app.tailor.settings.anthropic_api_key", "test-key")
+    monkeypatch.setattr("app.tailor.settings.gemini_api_key", "test-key")
     monkeypatch.setattr("app.tailor.download", lambda url: (_sample_docx_bytes(), None))
     hallucinated = TailorEdit(section="Experience", original="Built a Python service using Docker.",
                               revised="Built a Rust service using Docker.", rationale="x",

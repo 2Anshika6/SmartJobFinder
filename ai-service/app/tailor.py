@@ -1,6 +1,6 @@
 """Phase 9: resume tailoring.
 
-Claude proposes targeted bullet edits — not a whole new resume, so each one stays reviewable and diffable
+The LLM proposes targeted bullet edits — not a whole new resume, so each one stays reviewable and diffable
 (docs/PLAN.md, D2). The claim guard then checks the tailored bullets never assert a skill the master resume
 and the user's approved skills don't already cover: it re-runs Phase 6's deterministic taxonomy match (the
 same "only report what's literally there" logic) over the *edits*, not the model's word for it. One retry
@@ -29,7 +29,7 @@ from app.settings import settings
 
 logger = logging.getLogger(__name__)
 
-MODEL_NAME = "claude-opus-5"
+MODEL_NAME = settings.tailor_model
 PROMPT_VERSION = 1
 
 
@@ -77,9 +77,9 @@ def _claim_set(text: str) -> set[str]:
 
 def _propose_edits(master_text: str, jd_text: str, required: list[str], preferred: list[str],
                    retry_note: str | None = None) -> list[TailorEdit]:
-    import anthropic
+    from google import genai
 
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+    client = genai.Client(api_key=settings.gemini_api_key)
     user_content = (
         f"Required skills: {', '.join(required) or '(none extracted)'}\n"
         f"Preferred skills: {', '.join(preferred) or '(none extracted)'}\n\n"
@@ -87,15 +87,19 @@ def _propose_edits(master_text: str, jd_text: str, required: list[str], preferre
     )
     if retry_note:
         user_content += f"\n\n{retry_note}"
-    response = client.messages.parse(
+    interaction = client.interactions.create(
         model=MODEL_NAME,
-        max_tokens=4096,
-        system=[{"type": "text", "text": _SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
-        messages=[{"role": "user", "content": user_content}],
-        output_format=LlmTailorEdits,
+        system_instruction=_SYSTEM_PROMPT,
+        input=user_content,
+        response_format={
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": LlmTailorEdits.model_json_schema(),
+        },
     )
-    log_llm_usage(logger, "resume_tailor", getattr(response, "usage", None))
-    return response.parsed_output.edits if response.parsed_output else []
+    log_llm_usage(logger, "resume_tailor", getattr(interaction, "usage", None))
+    parsed = LlmTailorEdits.model_validate_json(interaction.output_text)
+    return parsed.edits
 
 
 def _violations(edits: list[TailorEdit], allowed: set[str]) -> list[str]:
@@ -124,8 +128,8 @@ def _apply_edits(docx_bytes: bytes, edits: list[TailorEdit]) -> bytes:
 
 
 def tailor_resume(request: TailorRequest) -> TailorResult:
-    if not settings.anthropic_api_key:
-        raise RuntimeError("ANTHROPIC_API_KEY is not configured; tailoring requires the LLM")
+    if not settings.gemini_api_key:
+        raise RuntimeError("GEMINI_API_KEY is not configured; tailoring requires the LLM")
 
     docx_bytes, _ = download(request.resume_url)
     master_text = extract_text_from_docx(docx_bytes)

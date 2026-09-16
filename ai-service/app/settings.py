@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     extraction_model: str = "claude-opus-5"
 
+    # Free-tier LLM used for resume tailoring (app/tailor.py) — no billing account required, unlike Anthropic.
+    # Get one at https://ai.google.dev. Unset in dev raises instead of silently degrading: a tailored resume
+    # with no LLM behind it isn't a smaller version of the feature, it's a different feature (see tailor.py).
+    gemini_api_key: str | None = None
+    tailor_model: str = "gemini-3.8-flash"
+
     # USD per 1M tokens. 0 (the default) means llm_usage log lines carry token counts but costUsd stays 0.0 —
     # set these to the plan's actual current price to get real dollar figures instead of a guessed constant.
     llm_input_price_per_million: float = 0.0
