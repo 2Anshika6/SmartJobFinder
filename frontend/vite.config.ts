@@ -12,5 +12,9 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:8080',
     },
+    // Vite 5+ rejects requests whose Host header it doesn't recognize. A Cloudflare quick tunnel
+    // (cloudflared tunnel --url) forwards the real Host, so its random *.trycloudflare.com subdomain
+    // needs to be allowed for temporary public sharing during dev to work at all.
+    allowedHosts: ['.trycloudflare.com'],
   },
 })
