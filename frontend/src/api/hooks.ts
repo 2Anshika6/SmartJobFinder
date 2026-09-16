@@ -7,9 +7,11 @@ import type {
   CareerSource,
   Company,
   Coverage,
+  CreateJobRequest,
   ImportResult,
   JobDetail,
   JobSummary,
+  JobUrlPreview,
   MatchView,
   PipelineRun,
   ReviewStatus,
@@ -21,6 +23,24 @@ import type {
   ResumeMasterView,
   ResumeVariantView,
 } from './types'
+
+// --- auth ------------------------------------------------------------------------------------------------
+
+interface AuthResponse {
+  token: string
+  profile: UserProfile
+}
+
+export const useRegister = () =>
+  useMutation({
+    mutationFn: (body: { name: string; email: string; password: string }) =>
+      api.post<AuthResponse>('/auth/register', body),
+  })
+
+export const useLogin = () =>
+  useMutation({
+    mutationFn: (body: { email: string; password: string }) => api.post<AuthResponse>('/auth/login', body),
+  })
 
 // --- companies -------------------------------------------------------------------------------------------
 
@@ -126,91 +146,88 @@ export const useJob = (id: number | undefined) =>
     enabled: id !== undefined,
   })
 
-// --- profile / skills ----------------------------------------------------------------------------------------
+/** "Paste a job link" — fetches and extracts a preview (nothing persisted) so a bad title guess can be fixed
+ *  before it's submitted as a real job via useCreateJob. */
+export const useFetchJobUrlPreview = () =>
+  useMutation({ mutationFn: (url: string) => api.post<JobUrlPreview>('/jobs/fetch-preview', { url }) })
 
-export const useProfiles = () => useQuery({ queryKey: ['profiles'], queryFn: () => api.get<UserProfile[]>('/profile') })
-
-export const useUpsertProfile = () => {
+/** Creates the job and (if it's genuinely new) triggers skill extraction + fit scoring synchronously — the
+ *  returned JobDetail already has skills, not just the bare title/JD. */
+export const useCreateJob = () => {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { name: string; email: string; totalYoe?: number | null; targetRoles?: string[]; targetLocations?: string[] }) =>
-      api.post<UserProfile>('/profile', body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['profiles'] }),
+    mutationFn: (body: CreateJobRequest) => api.post<JobDetail>('/jobs', body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
   })
 }
 
-export const useUserSkills = (userId: number | undefined) =>
-  useQuery({
-    queryKey: ['user-skills', userId],
-    queryFn: () => api.get<UserSkillView[]>(`/profile/${userId}/skills`),
-    enabled: userId !== undefined,
-  })
+// --- profile / skills ----------------------------------------------------------------------------------------
 
-export const useConfirmSkill = (userId: number | undefined) => {
+export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => api.get<UserProfile>('/profile/me') })
+
+export const useUpdateMe = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { name: string; totalYoe?: number | null; targetRoles?: string[]; targetLocations?: string[] }) =>
+      api.put<UserProfile>('/profile/me', body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
+  })
+}
+
+export const useUserSkills = () =>
+  useQuery({ queryKey: ['user-skills'], queryFn: () => api.get<UserSkillView[]>('/profile/me/skills') })
+
+export const useConfirmSkill = () => {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ skillId, proficiency, years }: { skillId: number; proficiency: number; years?: number }) =>
-      api.put<UserSkillView>(`/profile/${userId}/skills/${skillId}`, { proficiency, years }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['user-skills', userId] }),
+      api.put<UserSkillView>(`/profile/me/skills/${skillId}`, { proficiency, years }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['user-skills'] }),
   })
 }
 
 // --- resume --------------------------------------------------------------------------------------------------
 
-export const useResume = (userId: number | undefined) =>
-  useQuery({
-    queryKey: ['resume', userId],
-    queryFn: () => api.get<ResumeMasterView>(`/profile/${userId}/resume`),
-    enabled: userId !== undefined,
-    retry: false,
-  })
+export const useResume = () =>
+  useQuery({ queryKey: ['resume'], queryFn: () => api.get<ResumeMasterView>('/profile/me/resume'), retry: false })
 
-export const useUploadResume = (userId: number | undefined) => {
+export const useUploadResume = () => {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (file: File) => {
       const form = new FormData()
       form.set('file', file)
-      return api.postForm<ResumeMasterView>(`/profile/${userId}/resume`, form)
+      return api.postForm<ResumeMasterView>('/profile/me/resume', form)
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['resume', userId] })
-      qc.invalidateQueries({ queryKey: ['user-skills', userId] })
+      qc.invalidateQueries({ queryKey: ['resume'] })
+      qc.invalidateQueries({ queryKey: ['user-skills'] })
     },
   })
 }
 
 // --- matching / skill gap --------------------------------------------------------------------------------
 
-export const useMatches = (userId: number | undefined) =>
-  useQuery({
-    queryKey: ['matches', userId],
-    queryFn: () => api.get<MatchView[]>(`/matches?userId=${userId}`),
-    enabled: userId !== undefined,
-  })
+export const useMatches = () => useQuery({ queryKey: ['matches'], queryFn: () => api.get<MatchView[]>('/matches') })
 
-export const useMatch = (jobId: number | undefined, userId: number | undefined) =>
+export const useMatch = (jobId: number | undefined) =>
   useQuery({
-    queryKey: ['match', jobId, userId],
-    queryFn: () => api.get<MatchView>(`/matches/${jobId}?userId=${userId}`),
-    enabled: jobId !== undefined && userId !== undefined,
+    queryKey: ['match', jobId],
+    queryFn: () => api.get<MatchView>(`/matches/${jobId}`),
+    enabled: jobId !== undefined,
     retry: false,
   })
 
-export const useRecomputeMatches = (userId: number | undefined) => {
+export const useRecomputeMatches = () => {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: () => api.post<{ jobsScored: number }>(`/matches/recompute?userId=${userId}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['matches', userId] }),
+    mutationFn: () => api.post<{ jobsScored: number }>('/matches/recompute'),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['matches'] }),
   })
 }
 
-export const useSkillGap = (userId: number | undefined) =>
-  useQuery({
-    queryKey: ['skill-gap', userId],
-    queryFn: () => api.get<SkillGapEntry[]>(`/skill-gap?userId=${userId}`),
-    enabled: userId !== undefined,
-  })
+export const useSkillGap = () =>
+  useQuery({ queryKey: ['skill-gap'], queryFn: () => api.get<SkillGapEntry[]>('/skill-gap') })
 
 // --- ATS scans / tailoring -------------------------------------------------------------------------------
 
@@ -232,7 +249,7 @@ export const useAtsDelta = (jobId: number | undefined) =>
 export const useScanMaster = (jobId: number | undefined) => {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (userId: number) => api.post<ScanView>(`/jobs/${jobId}/ats-scan?userId=${userId}`),
+    mutationFn: () => api.post<ScanView>(`/jobs/${jobId}/ats-scan`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['ats-history', jobId] })
       qc.invalidateQueries({ queryKey: ['ats-delta', jobId] })
@@ -252,7 +269,7 @@ export const useScanVariant = (jobId: number | undefined) => {
 }
 
 export const useRequestTailoring = (jobId: number | undefined) =>
-  useMutation({ mutationFn: (userId: number) => api.post<ResumeVariantView>(`/jobs/${jobId}/tailor?userId=${userId}`) })
+  useMutation({ mutationFn: () => api.post<ResumeVariantView>(`/jobs/${jobId}/tailor`) })
 
 export const useVariant = (variantId: number | undefined, opts: { poll?: boolean } = {}) =>
   useQuery({

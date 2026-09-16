@@ -109,6 +109,25 @@ export interface JobDetail {
   skills: SkillView[]
 }
 
+export interface CreateJobRequest {
+  companyId: number
+  title: string
+  location?: string | null
+  remoteType?: RemoteType | null
+  employmentType?: EmploymentType | null
+  applyUrl?: string | null
+  jdRaw: string
+  minYoe?: number | null
+  maxYoe?: number | null
+}
+
+/** A preview only — nothing is persisted until it's submitted as a CreateJobRequest. */
+export interface JobUrlPreview {
+  title: string
+  jdRaw: string
+  sourceUrl: string
+}
+
 export interface UserProfile {
   id: number
   name: string

@@ -1,6 +1,6 @@
-import { NavLink, Outlet } from 'react-router-dom'
-import { useCurrentUser } from '../context/UserContext'
-import { useProfiles } from '../api/hooks'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
+import { Button } from './ui'
 
 const navItems = [
   { to: '/jobs', label: 'Jobs' },
@@ -12,9 +12,8 @@ const navItems = [
 ]
 
 export function Layout() {
-  const { userId } = useCurrentUser()
-  const profiles = useProfiles()
-  const activeProfile = profiles.data?.find((p) => p.id === userId)
+  const { profile, logout } = useAuth()
+  const navigate = useNavigate()
 
   return (
     <div className="min-h-screen">
@@ -38,14 +37,17 @@ export function Layout() {
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto text-sm text-slate-500">
-            {userId ? (
-              activeProfile?.name ?? `Profile #${userId}`
-            ) : (
-              <NavLink to="/profile" className="text-amber-600 underline dark:text-amber-400">
-                No profile selected — create one
-              </NavLink>
-            )}
+          <div className="ml-auto flex items-center gap-3 text-sm text-slate-500">
+            <span>{profile?.name}</span>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                logout()
+                navigate('/login')
+              }}
+            >
+              Log out
+            </Button>
           </div>
         </div>
       </header>

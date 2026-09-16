@@ -1,5 +1,20 @@
 /** Thin fetch wrapper. All API calls go through here so error handling (RFC 7807 ProblemDetail bodies from
- *  the backend's ApiExceptionHandler) is consistent everywhere. */
+ *  the backend's ApiExceptionHandler) and auth (attaching the token, reacting to it expiring) stay consistent
+ *  everywhere instead of being re-implemented per hook. */
+
+const TOKEN_KEY = 'jobfit.token'
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY)
+}
+
+/** The only place the token is written — AuthContext calls this on login/register/logout, and this file reads
+ *  it back on every request. A plain module function (not context state) because fetch calls here happen
+ *  outside of React's render cycle. */
+export function setToken(token: string | null): void {
+  if (token) localStorage.setItem(TOKEN_KEY, token)
+  else localStorage.removeItem(TOKEN_KEY)
+}
 
 export class ApiError extends Error {
   status: number
@@ -9,8 +24,22 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, init)
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  const token = getToken()
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+
+  const response = await fetch(`/api${path}`, { ...init, headers })
+
+  if (response.status === 401) {
+    // The token is missing, expired, or was never valid — nothing recoverable client-side. Clear it and send
+    // the user back to log in, rather than letting every caller handle this the same way independently.
+    setToken(null)
+    if (!window.location.pathname.startsWith('/login')) {
+      window.location.assign('/login')
+    }
+    throw new ApiError(401, 'Session expired — please log in again.')
+  }
   if (!response.ok) {
     let message = response.statusText
     try {

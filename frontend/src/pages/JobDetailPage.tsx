@@ -11,7 +11,6 @@ import {
   useApplications,
   useUpsertApplication,
 } from '../api/hooks'
-import { useCurrentUser } from '../context/UserContext'
 import { Badge, Button, Card, ErrorNote, ScoreBar, Spinner } from '../components/ui'
 import { highlightEvidence } from '../lib/highlight'
 import type { ApplicationStatus } from '../api/types'
@@ -21,10 +20,9 @@ const APPLICATION_STATUSES: ApplicationStatus[] = ['SAVED', 'APPLIED', 'INTERVIE
 export function JobDetailPage() {
   const { jobId } = useParams()
   const id = jobId ? Number(jobId) : undefined
-  const { userId } = useCurrentUser()
 
   const job = useJob(id)
-  const match = useMatch(id, userId)
+  const match = useMatch(id)
 
   if (job.isLoading) return <Spinner />
   if (job.isError || !job.data) return <ErrorNote message="Job not found." />
@@ -84,17 +82,9 @@ export function JobDetailPage() {
       </div>
 
       <div className="space-y-4">
-        {userId ? (
-          <>
-            <FitCard fitScore={match.data} loading={match.isLoading} />
-            {id !== undefined && <TailorCard jobId={id} userId={userId} />}
-            {id !== undefined && <AtsCard jobId={id} userId={userId} />}
-          </>
-        ) : (
-          <Card>
-            <p className="text-sm text-amber-600 dark:text-amber-400">Select a profile to see fit score, tailoring and ATS scans.</p>
-          </Card>
-        )}
+        <FitCard fitScore={match.data} loading={match.isLoading} />
+        {id !== undefined && <TailorCard jobId={id} />}
+        {id !== undefined && <AtsCard jobId={id} />}
       </div>
     </div>
   )
@@ -163,7 +153,7 @@ function SkillList({ label, skills, tone }: { label: string; skills: string[]; t
   )
 }
 
-function TailorCard({ jobId, userId }: { jobId: number; userId: number }) {
+function TailorCard({ jobId }: { jobId: number }) {
   const requestTailoring = useRequestTailoring(jobId)
   const [variantId, setVariantId] = useState<number>()
   const variant = useVariant(variantId, { poll: true })
@@ -175,7 +165,7 @@ function TailorCard({ jobId, userId }: { jobId: number; userId: number }) {
       <h2 className="mb-3 text-base font-semibold">Tailor resume</h2>
       <Button
         onClick={async () => {
-          const v = await requestTailoring.mutateAsync(userId)
+          const v = await requestTailoring.mutateAsync()
           setVariantId(v.id)
         }}
         disabled={requestTailoring.isPending || (variantId !== undefined && status === 'PENDING')}
@@ -220,7 +210,7 @@ function TailorCard({ jobId, userId }: { jobId: number; userId: number }) {
   )
 }
 
-function AtsCard({ jobId, userId }: { jobId: number; userId: number }) {
+function AtsCard({ jobId }: { jobId: number }) {
   const scanMaster = useScanMaster(jobId)
   const scanVariant = useScanVariant(jobId)
   const delta = useAtsDelta(jobId)
@@ -230,7 +220,7 @@ function AtsCard({ jobId, userId }: { jobId: number; userId: number }) {
     <Card>
       <h2 className="mb-3 text-base font-semibold">ATS scan</h2>
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" onClick={() => scanMaster.mutate(userId)} disabled={scanMaster.isPending}>
+        <Button variant="secondary" onClick={() => scanMaster.mutate()} disabled={scanMaster.isPending}>
           Scan master resume (before)
         </Button>
         <input

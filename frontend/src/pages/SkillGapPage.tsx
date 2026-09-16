@@ -1,22 +1,9 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts'
-import { Link } from 'react-router-dom'
 import { useSkillGap } from '../api/hooks'
-import { useCurrentUser } from '../context/UserContext'
 import { Card, Spinner } from '../components/ui'
 
 export function SkillGapPage() {
-  const { userId } = useCurrentUser()
-  const skillGap = useSkillGap(userId)
-
-  if (!userId)
-    return (
-      <p className="text-sm text-amber-600 dark:text-amber-400">
-        <Link to="/profile" className="underline">
-          Select a profile
-        </Link>{' '}
-        first.
-      </p>
-    )
+  const skillGap = useSkillGap()
 
   return (
     <div className="space-y-4">

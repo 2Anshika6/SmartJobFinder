@@ -1,149 +1,102 @@
-import { useState } from 'react'
-import { useProfiles, useUpsertProfile, useUserSkills, useConfirmSkill, useResume, useUploadResume } from '../api/hooks'
-import { useCurrentUser } from '../context/UserContext'
+import { useEffect, useState } from 'react'
+import { useMe, useUpdateMe, useUserSkills, useConfirmSkill, useResume, useUploadResume } from '../api/hooks'
 import { Button, Card, ErrorNote, Spinner } from '../components/ui'
-import type { UserProfile, UserSkillView } from '../api/types'
+import type { UserSkillView } from '../api/types'
 
-const emptyForm = { name: '', email: '', totalYoe: '', targetRoles: '', targetLocations: '' }
+const emptyForm = { name: '', totalYoe: '', targetRoles: '', targetLocations: '' }
 
 export function ProfilePage() {
-  const { userId, setUserId } = useCurrentUser()
-  const profiles = useProfiles()
-  const upsert = useUpsertProfile()
-  const [editingId, setEditingId] = useState<number | null>(null)
+  const me = useMe()
+  const update = useUpdateMe()
   const [form, setForm] = useState(emptyForm)
 
-  const startEdit = (p: UserProfile) => {
-    setEditingId(p.id)
+  // Seeds the form once the profile loads — after that the form owns its own state so typing isn't clobbered
+  // by a background refetch.
+  useEffect(() => {
+    if (!me.data) return
     setForm({
-      name: p.name,
-      email: p.email,
-      totalYoe: p.totalYoe != null ? String(p.totalYoe) : '',
-      targetRoles: p.targetRoles.join(', '),
-      targetLocations: p.targetLocations.join(', '),
+      name: me.data.name,
+      totalYoe: me.data.totalYoe != null ? String(me.data.totalYoe) : '',
+      targetRoles: me.data.targetRoles.join(', '),
+      targetLocations: me.data.targetLocations.join(', '),
     })
-  }
-
-  const cancelEdit = () => {
-    setEditingId(null)
-    setForm(emptyForm)
-  }
+  }, [me.data])
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const profile = await upsert.mutateAsync({
+    await update.mutateAsync({
       name: form.name,
-      email: form.email,
       totalYoe: form.totalYoe ? Number(form.totalYoe) : null,
       targetRoles: splitList(form.targetRoles),
       targetLocations: splitList(form.targetLocations),
     })
-    setUserId(profile.id)
-    cancelEdit()
   }
 
   return (
     <div className="space-y-6">
       <Card>
-        <h2 className="mb-3 text-base font-semibold">{editingId ? 'Edit profile' : 'Create profile'}</h2>
-        {editingId && (
-          <p className="mb-3 text-xs text-slate-500">
-            Editing matches by email — changing the email here creates a separate profile instead of renaming
-            this one.
-          </p>
-        )}
-        <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-sm">
-            Name
-            <input
-              required
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="rounded-md border border-slate-300 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Email
-            <input
-              required
-              type="email"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-              className="rounded-md border border-slate-300 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Total YoE
-            <input
-              type="number"
-              min={0}
-              step="0.5"
-              value={form.totalYoe}
-              onChange={(e) => setForm({ ...form, totalYoe: e.target.value })}
-              className="w-24 rounded-md border border-slate-300 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Target roles <span className="text-slate-400">(comma-separated)</span>
-            <input
-              value={form.targetRoles}
-              onChange={(e) => setForm({ ...form, targetRoles: e.target.value })}
-              placeholder="Backend Engineer, SDE II"
-              className="w-56 rounded-md border border-slate-300 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Target locations <span className="text-slate-400">(comma-separated)</span>
-            <input
-              value={form.targetLocations}
-              onChange={(e) => setForm({ ...form, targetLocations: e.target.value })}
-              placeholder="Bengaluru, Remote"
-              className="w-56 rounded-md border border-slate-300 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
-            />
-          </label>
-          <Button type="submit" disabled={upsert.isPending}>
-            {upsert.isPending ? <Spinner /> : editingId ? 'Save changes' : 'Create'}
-          </Button>
-          {editingId && (
-            <Button type="button" variant="secondary" onClick={cancelEdit}>
-              Cancel
+        <h2 className="mb-3 text-base font-semibold">Your profile</h2>
+        {me.isLoading && <Spinner />}
+        {me.data && (
+          <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1 text-sm">
+              Name
+              <input
+                required
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                className="rounded-md border border-slate-300 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Email
+              <input
+                disabled
+                value={me.data.email}
+                title="Your email is your login — there's no way to change it here yet."
+                className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-slate-500 dark:border-slate-800 dark:bg-slate-900"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Total YoE
+              <input
+                type="number"
+                min={0}
+                step="0.5"
+                value={form.totalYoe}
+                onChange={(e) => setForm({ ...form, totalYoe: e.target.value })}
+                className="w-24 rounded-md border border-slate-300 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Target roles <span className="text-slate-400">(comma-separated)</span>
+              <input
+                value={form.targetRoles}
+                onChange={(e) => setForm({ ...form, targetRoles: e.target.value })}
+                placeholder="Backend Engineer, SDE II"
+                className="w-56 rounded-md border border-slate-300 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Target locations <span className="text-slate-400">(comma-separated)</span>
+              <input
+                value={form.targetLocations}
+                onChange={(e) => setForm({ ...form, targetLocations: e.target.value })}
+                placeholder="Bengaluru, Remote"
+                className="w-56 rounded-md border border-slate-300 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
+              />
+            </label>
+            <Button type="submit" disabled={update.isPending}>
+              {update.isPending ? <Spinner /> : 'Save changes'}
             </Button>
-          )}
-        </form>
-        {upsert.isError && <div className="mt-2"><ErrorNote message={upsert.error.message} /></div>}
+          </form>
+        )}
+        {update.isError && <div className="mt-2"><ErrorNote message={update.error.message} /></div>}
+        {update.isSuccess && <p className="mt-2 text-sm text-emerald-700 dark:text-emerald-400">Saved.</p>}
       </Card>
 
-      <Card>
-        <h2 className="mb-3 text-base font-semibold">Existing profiles</h2>
-        {profiles.isLoading && <Spinner />}
-        {profiles.data && profiles.data.length === 0 && <p className="text-sm text-slate-500">None yet — create one above.</p>}
-        <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-          {profiles.data?.map((p) => (
-            <li key={p.id} className="flex items-center justify-between gap-3 py-2">
-              <div>
-                <div className="font-medium">{p.name}</div>
-                <div className="text-sm text-slate-500">{p.email}</div>
-                <div className="mt-0.5 text-xs text-slate-400">
-                  {p.totalYoe != null ? `${p.totalYoe} YoE` : 'YoE not set'}
-                  {p.targetRoles.length > 0 && ` · ${p.targetRoles.join(', ')}`}
-                  {p.targetLocations.length > 0 && ` · ${p.targetLocations.join(', ')}`}
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <Button variant="secondary" onClick={() => startEdit(p)}>
-                  Edit
-                </Button>
-                <Button variant={userId === p.id ? 'primary' : 'secondary'} onClick={() => setUserId(p.id)}>
-                  {userId === p.id ? 'Active' : 'Use this profile'}
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Card>
-
-      {userId && <ResumeSection userId={userId} />}
-      {userId && <SkillsSection userId={userId} />}
+      <ResumeSection />
+      <SkillsSection />
     </div>
   )
 }
@@ -155,9 +108,9 @@ function splitList(value: string): string[] {
     .filter(Boolean)
 }
 
-function ResumeSection({ userId }: { userId: number }) {
-  const resume = useResume(userId)
-  const upload = useUploadResume(userId)
+function ResumeSection() {
+  const resume = useResume()
+  const upload = useUploadResume()
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -185,8 +138,8 @@ function ResumeSection({ userId }: { userId: number }) {
   )
 }
 
-function SkillsSection({ userId }: { userId: number }) {
-  const skills = useUserSkills(userId)
+function SkillsSection() {
+  const skills = useUserSkills()
   return (
     <Card>
       <h2 className="mb-3 text-base font-semibold">Skills</h2>
@@ -195,7 +148,7 @@ function SkillsSection({ userId }: { userId: number }) {
       </p>
       <div className="space-y-2">
         {skills.data?.map((s) => (
-          <SkillRow key={s.id} userId={userId} skill={s} />
+          <SkillRow key={s.id} skill={s} />
         ))}
         {skills.data?.length === 0 && <p className="text-sm text-slate-500">No skills yet — upload a resume first.</p>}
       </div>
@@ -203,8 +156,8 @@ function SkillsSection({ userId }: { userId: number }) {
   )
 }
 
-function SkillRow({ userId, skill }: { userId: number; skill: UserSkillView }) {
-  const confirm = useConfirmSkill(userId)
+function SkillRow({ skill }: { skill: UserSkillView }) {
+  const confirm = useConfirmSkill()
   return (
     <div className="flex items-center justify-between gap-3 rounded-md border border-slate-200 px-3 py-2 text-sm dark:border-slate-800">
       <div>
