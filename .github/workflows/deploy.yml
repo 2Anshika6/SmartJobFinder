@@ -63,6 +63,7 @@ jobs:
       packages: write
     outputs:
       image_tag: ${{ steps.tag.outputs.value }}
+      deploy_enabled: ${{ steps.deploy_check.outputs.enabled }}
     steps:
       - uses: actions/checkout@v4
       - id: tag
@@ -70,6 +71,11 @@ jobs:
         run: |
           echo "value=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
           echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - id: deploy_check
+        # The `secrets` context isn't allowed in a job-level `if:`, so resolve it to a plain output here instead.
+        run: echo "enabled=$([ -n "$DEPLOY_HOST" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
       - uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -101,7 +107,7 @@ jobs:
     runs-on: ubuntu-latest
     # No server is configured yet — skip rather than fail the whole pipeline. Set DEPLOY_HOST (and the other two
     # secrets this job needs) once there's a box to deploy to; until then, test+build is the whole pipeline.
-    if: ${{ secrets.DEPLOY_HOST != '' }}
+    if: needs.build-and-push.outputs.deploy_enabled == 'true'
     steps:
       - uses: appleboy/ssh-action@v1
         with:
