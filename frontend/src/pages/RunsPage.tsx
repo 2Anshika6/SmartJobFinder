@@ -1,13 +1,13 @@
 import { usePipelineRuns } from '../api/hooks'
-import { Badge, Card, Spinner } from '../components/ui'
+import { Badge, Card, ErrorNote, PageHeading, Spinner } from '../components/ui'
 
 export function RunsPage() {
   const runs = usePipelineRuns()
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Runs</h1>
-      <p className="text-sm text-slate-500">Portal resolution, scraping, and tracker import runs. Auto-refreshes every 5s.</p>
+      <PageHeading title="Import activity" description="See the progress of company imports, career page discovery, and job collection." />
+      {runs.isError && <ErrorNote message="Import activity couldn’t load." />}
       <Card>
         {runs.isLoading && <Spinner />}
         <div className="divide-y divide-slate-200 dark:divide-slate-800">

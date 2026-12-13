@@ -125,16 +125,20 @@ public class FitScorer {
         return 0.5;
     }
 
-    /** 100 when the JD states no minimum, or the user's total YoE is unset (nothing to judge either way). */
+    /** 100 when the JD states no range at all, or the user's total YoE is unset (nothing to judge either way).
+     *  Otherwise 100 only when the user's YoE actually falls inside [minYoe, maxYoe] — being short of the
+     *  minimum and being past the stated maximum both cost points, instead of only the minimum ever mattering. */
     private static double experienceScore(Job job, UserProfile user) {
-        if (job.getMinYoe() == null || user.getTotalYoe() == null) {
+        if ((job.getMinYoe() == null && job.getMaxYoe() == null) || user.getTotalYoe() == null) {
             return 100.0;
         }
         double userYoe = user.getTotalYoe().doubleValue();
-        double gap = job.getMinYoe() - userYoe;
-        if (gap <= 0) {
+        double min = job.getMinYoe() == null ? 0.0 : job.getMinYoe();
+        double max = job.getMaxYoe() == null ? Double.MAX_VALUE : job.getMaxYoe();
+        if (userYoe >= min && userYoe <= max) {
             return 100.0;
         }
+        double gap = userYoe < min ? min - userYoe : userYoe - max;
         return Math.max(0.0, 100.0 - gap * 25.0);
     }
 

@@ -17,6 +17,11 @@ CATEGORY_DATABASE = "DATABASE"
 CATEGORY_CLOUD = "CLOUD"
 CATEGORY_TOOL = "TOOL"
 CATEGORY_PRACTICE = "PRACTICE"
+# Spoken/written languages (German, French, ...) — a distinct category from CATEGORY_LANGUAGE (programming
+# languages) so "German" and "Go" never collide in the domain-coverage grouping. A JD that states one as
+# required (common for on-site EU/APAC roles) now actually counts against requiredSkillCoverage when the
+# candidate doesn't have it, instead of being silently invisible to the scorer.
+CATEGORY_SPOKEN_LANGUAGE = "SPOKEN_LANGUAGE"
 
 # canonical skill -> (category, [aliases...]). The canonical name itself is always an implicit alias.
 TAXONOMY: dict[str, tuple[str, list[str]]] = {
@@ -115,4 +120,18 @@ TAXONOMY: dict[str, tuple[str, list[str]]] = {
     "Tailwind CSS": (CATEGORY_FRAMEWORK, ["TailwindCSS", "Tailwind"]),
     "HTML": (CATEGORY_LANGUAGE, ["HTML5"]),
     "CSS": (CATEGORY_LANGUAGE, ["CSS3"]),
+    "German": (CATEGORY_SPOKEN_LANGUAGE, ["Deutsch", "German-speaking", "German language"]),
+    "French": (CATEGORY_SPOKEN_LANGUAGE, ["Français"]),
+    "Spanish": (CATEGORY_SPOKEN_LANGUAGE, ["Español"]),
+    "Italian": (CATEGORY_SPOKEN_LANGUAGE, []),
+    "Dutch": (CATEGORY_SPOKEN_LANGUAGE, []),
+    "Portuguese": (CATEGORY_SPOKEN_LANGUAGE, []),
+    "Mandarin": (CATEGORY_SPOKEN_LANGUAGE, ["Chinese", "Mandarin Chinese"]),
+    "Japanese": (CATEGORY_SPOKEN_LANGUAGE, []),
+    "Korean": (CATEGORY_SPOKEN_LANGUAGE, []),
+    "Arabic": (CATEGORY_SPOKEN_LANGUAGE, []),
+    "Hindi": (CATEGORY_SPOKEN_LANGUAGE, []),
+    "Russian": (CATEGORY_SPOKEN_LANGUAGE, []),
+    "Polish": (CATEGORY_SPOKEN_LANGUAGE, []),
+    "Swedish": (CATEGORY_SPOKEN_LANGUAGE, []),
 }

@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import {
   useJob,
   useMatch,
   useAtsDelta,
+  useAtsHistory,
   useScanMaster,
   useScanVariant,
   useRequestTailoring,
@@ -12,9 +13,12 @@ import {
   useApplications,
   useUpsertApplication,
 } from '../api/hooks'
+import { ApiError } from '../api/client'
 import { Badge, Button, Card, ErrorNote, ScoreBar, Spinner } from '../components/ui'
+import { Icon } from '../components/Icon'
+import { applicationLabels, recommendationLabels, workModes } from '../lib/labels'
 import { highlightEvidence } from '../lib/highlight'
-import type { ApplicationStatus } from '../api/types'
+import type { ApplicationStatus, ScanView } from '../api/types'
 
 const APPLICATION_STATUSES: ApplicationStatus[] = ['SAVED', 'APPLIED', 'INTERVIEWING', 'OFFER', 'REJECTED', 'WITHDRAWN']
 
@@ -34,22 +38,23 @@ export function JobDetailPage() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-3">
+      <Link to="/jobs" className="text-link lg:col-span-3"><Icon name="back" size={17} /> Back to jobs</Link>
       {extractionStatus === 'PENDING' && <p className="text-sm text-slate-500 lg:col-span-3">Extracting job requirements…</p>}
       {extractionStatus === 'FAILED' && <div className="lg:col-span-3"><ErrorNote message="Job requirement extraction failed." /></div>}
       <div className="space-y-4 lg:col-span-2">
         <Card>
-          <div className="flex items-start justify-between">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="text-xl font-semibold">{summary.title}</h1>
+              <h1 className="text-2xl font-bold tracking-tight">{summary.title}</h1>
               <p className="text-slate-500">
                 {summary.companyName}
                 {summary.location ? ` · ${summary.location}` : ''}
-                {summary.remoteType ? ` · ${summary.remoteType}` : ''}
+                {summary.remoteType ? ` · ${workModes[summary.remoteType]}` : ''}
               </p>
             </div>
             {summary.applyUrl && (
-              <a href={summary.applyUrl} target="_blank" rel="noreferrer">
-                <Button variant="secondary">Open posting ↗</Button>
+              <a href={summary.applyUrl} target="_blank" rel="noreferrer" className="ui-button ui-button-primary">
+                View job posting <Icon name="external" size={16} />
               </a>
             )}
           </div>
@@ -65,7 +70,7 @@ export function JobDetailPage() {
         </Card>
 
         <Card>
-          <h2 className="mb-3 text-base font-semibold">Extracted skills</h2>
+          <h2 className="mb-3 text-base font-semibold">Skills mentioned in this job</h2>
           <div className="flex flex-wrap gap-2">
             {skills.map((s) => (
               <span
@@ -88,7 +93,7 @@ export function JobDetailPage() {
       <div className="space-y-4">
         <FitCard fitScore={match.data} loading={match.isLoading} />
         {id !== undefined && <TailorCard jobId={id} />}
-        {id !== undefined && <AtsCard jobId={id} />}
+        {id !== undefined && <AtsCard key={id} jobId={id} />}
       </div>
     </div>
   )
@@ -100,20 +105,24 @@ function ApplicationControl({ jobId }: { jobId: number }) {
   const current = applications.data?.find((a) => a.jobId === jobId)
 
   return (
-    <div className="mt-3 flex items-center gap-2">
-      <span className="text-sm text-slate-500">Status:</span>
-      <select
-        value={current?.status ?? 'SAVED'}
-        onChange={(e) => upsert.mutate({ jobId, status: e.target.value as ApplicationStatus })}
-        className="rounded-md border border-slate-300 px-2 py-1 text-sm dark:border-slate-700 dark:bg-slate-800"
-      >
-        {APPLICATION_STATUSES.map((s) => (
-          <option key={s} value={s}>
-            {s}
-          </option>
-        ))}
-      </select>
+    <div className="mt-4 space-y-2 border-t border-slate-200 pt-3 dark:border-slate-700">
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        Application status
+        <select
+          value={current?.status ?? ''}
+          disabled={applications.isPending || applications.isError || upsert.isPending}
+          onChange={(e) => upsert.mutate({ jobId, status: e.target.value as ApplicationStatus })}
+          className="rounded-md border border-slate-300 px-2 py-1 text-sm dark:border-slate-700 dark:bg-slate-800"
+        >
+          <option value="" disabled>Choose a status</option>
+          {APPLICATION_STATUSES.map((s) => (
+            <option key={s} value={s}>{applicationLabels[s]}</option>
+          ))}
+        </select>
+      </label>
       {current?.appliedAt && <span className="text-xs text-slate-500">Applied {new Date(current.appliedAt).toLocaleDateString()}</span>}
+      {applications.isError && <ErrorNote message="Application status couldn’t load." />}
+      {upsert.isError && <ErrorNote message={upsert.error.message} />}
     </div>
   )
 }
@@ -131,8 +140,8 @@ function FitCard({ fitScore, loading }: { fitScore: ReturnType<typeof useMatch>[
       {fitScore && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-2xl font-bold">{Math.round(fitScore.fitScore)}</span>
-            <Badge tone={fitScore.recommendation}>{fitScore.recommendation.replace('_', ' ')}</Badge>
+            <span className="fit-score"><strong>{Math.round(fitScore.fitScore)}</strong> / 100 fit</span>
+            <Badge tone={fitScore.recommendation}>{recommendationLabels[fitScore.recommendation]}</Badge>
           </div>
           <div className="space-y-2">
             {Object.entries(fitScore.subscores).map(([key, value]) => (
@@ -225,34 +234,64 @@ function TailorCard({ jobId }: { jobId: number }) {
 
 function AtsCard({ jobId }: { jobId: number }) {
   const scanMaster = useScanMaster(jobId)
-  const scanVariant = useScanVariant(jobId)
+  const scanVariant = useScanVariant()
+  const history = useAtsHistory(jobId)
   const delta = useAtsDelta(jobId)
   const [variantIdInput, setVariantIdInput] = useState('')
+  const variantId = Number(variantIdInput)
+  const validVariantId = Number.isSafeInteger(variantId) && variantId > 0
+  const scanning = scanMaster.isPending || scanVariant.isPending
+  const scans = [...(history.data ?? []), scanMaster.data, scanVariant.data]
+    .filter((scan): scan is ScanView => scan?.jobId === jobId)
+    .sort((a, b) => Date.parse(b.scannedAt) - Date.parse(a.scannedAt) || b.id - a.id)
+  const before = scans.find((scan) => scan.phase === 'BEFORE')
+  const after = scans.find((scan) => scan.phase === 'AFTER')
+  const comparisonMissing = delta.error instanceof ApiError && delta.error.status === 404
 
   return (
-    <Card>
-      <h2 className="mb-3 text-base font-semibold">ATS scan</h2>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" onClick={() => scanMaster.mutate()} disabled={scanMaster.isPending}>
-          Scan master resume (before)
+    <Card className="space-y-4">
+      <h2 className="text-base font-semibold">ATS scan</h2>
+      <div className="grid justify-items-start gap-3">
+        <Button variant="secondary" onClick={() => scanMaster.mutate()} disabled={scanning}>
+          {scanMaster.isPending ? 'Scanning original resume…' : 'Scan original resume'}
         </Button>
-        <input
-          placeholder="variant id"
-          value={variantIdInput}
-          onChange={(e) => setVariantIdInput(e.target.value)}
-          className="w-24 rounded-md border border-slate-300 px-2 py-1 text-sm dark:border-slate-700 dark:bg-slate-800"
-        />
-        <Button
-          variant="secondary"
-          onClick={() => variantIdInput && scanVariant.mutate(Number(variantIdInput))}
-          disabled={scanVariant.isPending || !variantIdInput}
-        >
-          Scan tailored variant (after)
-        </Button>
+        {scanMaster.isError && <ErrorNote message={scanMaster.error.message} />}
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+          event.preventDefault()
+          if (validVariantId && !scanning) scanVariant.mutate(variantId)
+        }}>
+          <label className="grid gap-1 text-sm">
+            Tailored resume ID
+            <input
+              type="number"
+              min={1}
+              step={1}
+              value={variantIdInput}
+              onChange={(event) => setVariantIdInput(event.target.value)}
+              className="w-28 rounded-md border border-slate-300 px-2 py-2 dark:border-slate-700 dark:bg-slate-800"
+            />
+          </label>
+          <Button type="submit" variant="secondary" disabled={scanning || !validVariantId}>
+            {scanVariant.isPending ? 'Scanning tailored resume…' : 'Scan tailored resume'}
+          </Button>
+        </form>
+        {scanVariant.isError && <ErrorNote message={scanVariant.error.message} />}
+        {scanVariant.data && scanVariant.data.jobId !== jobId && (
+          <Link className="text-link" to={`/jobs/${scanVariant.data.jobId}`}>View this scan on its job page</Link>
+        )}
+      </div>
+
+      <div className="space-y-3" aria-live="polite" aria-busy={scanning}>
+        {history.isLoading && !before && !after && <p className="text-sm">Loading saved scans…</p>}
+        {history.isError && <ErrorNote message="Saved ATS scans couldn’t load." />}
+        {history.isSuccess && !before && !after && <p className="text-sm">Scan your resume to see its ATS score and missing keywords.</p>}
+        {before && <AtsResult scan={before} />}
+        {after && <AtsResult scan={after} />}
       </div>
 
       {delta.data && (
-        <div className="mt-4 space-y-2 text-sm">
+        <section className="space-y-2 border-t border-slate-200 pt-3 text-sm dark:border-slate-700">
+          <h3 className="font-semibold">Before-and-after comparison</h3>
           <div className="flex items-center gap-4">
             <div>
               <div className="text-xs text-slate-500">Before</div>
@@ -268,9 +307,54 @@ function AtsCard({ jobId }: { jobId: number }) {
               {delta.data.delta.toFixed(1)}
             </div>
           </div>
+        </section>
+      )}
+      {delta.error && (!comparisonMissing || (before && after)) && <ErrorNote message={delta.error.message} />}
+    </Card>
+  )
+}
+
+const atsSubscoreLabels: Record<string, string> = {
+  hardSkillCoverage: 'Required skills',
+  preferredSkillCoverage: 'Preferred skills',
+  titleAlignment: 'Job title alignment',
+  experienceMatch: 'Experience match',
+  parseability: 'Text readability',
+  sectionCompleteness: 'Resume sections',
+  formattingHygiene: 'Formatting',
+}
+
+function AtsResult({ scan }: { scan: ScanView }) {
+  const title = scan.phase === 'BEFORE' ? 'Original resume' : 'Tailored resume'
+  return (
+    <section className="space-y-3 rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">{title}</h3>
+        <p><strong className="text-xl">{scan.totalScore.toFixed(1)}</strong> / 100 ATS score</p>
+      </div>
+      <p className="text-xs">Scanned {new Date(scan.scannedAt).toLocaleString()}</p>
+      {scan.missingKeywords.length > 0 && (
+        <div>
+          <h4 className="font-semibold">Missing keywords</h4>
+          <p className="break-words">{scan.missingKeywords.join(', ')}</p>
         </div>
       )}
-      {!delta.data && <p className="mt-2 text-xs text-slate-500">Scan both the master and a passed tailored variant to see the delta.</p>}
-    </Card>
+      {scan.warnings.length > 0 && (
+        <div>
+          <h4 className="font-semibold">Resume warnings</h4>
+          <ul className="list-disc space-y-1 pl-4">
+            {scan.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+          </ul>
+        </div>
+      )}
+      {Object.keys(scan.subscores).length > 0 && (
+        <details className="space-y-2">
+          <summary className="cursor-pointer font-semibold">Score breakdown</summary>
+          {Object.entries(scan.subscores).map(([key, value]) => (
+            <ScoreBar key={key} label={atsSubscoreLabels[key] ?? key} value={value} />
+          ))}
+        </details>
+      )}
+    </section>
   )
 }

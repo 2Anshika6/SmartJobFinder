@@ -14,7 +14,6 @@ import com.jobfinder.outbox.OutboxWriter;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,20 +37,18 @@ public class JobService {
     private final JobRepository jobRepository;
     private final JobTechRepository jobTechRepository;
     private final CompanyRepository companyRepository;
+    private final DismissedJobRepository dismissedJobRepository;
     private final JdbcClient jdbc;
     private final OutboxWriter outbox;
-
-    @Cacheable(CacheConfig.JOBS_OPEN)
-    public List<JobSummary> listOpen() {
-        return jobRepository.findByOpenTrueOrderByLastSeenAtDesc().stream().map(JobSummary::from).toList();
-    }
 
     /**
      * Pure-SQL filtering (Phase 5): role family by title regex, minus common false positives, plus an experience
      * ceiling with a deliberate +1 slack since JD minimums are aspirational. A job with no {@code min_yoe} yet
      * (extraction hasn't run) is never excluded by the experience filter - absence of data isn't a disqualifier.
+     * Jobs this user has dismissed are excluded regardless of the other filters - dismissing is per-user and
+     * never touches the job row itself, so it has no effect on anyone else's feed.
      */
-    public List<JobSummary> listFiltered(boolean roleFilter, Integer userYoe) {
+    public List<JobSummary> listFiltered(boolean roleFilter, Integer userYoe, Long userId) {
         if (userYoe != null && userYoe < 0) {
             throw new IllegalArgumentException("Experience must be non-negative");
         }
@@ -63,17 +60,38 @@ public class JobService {
                         WHERE j.is_open = true
                           AND (:roleFilter = false OR (j.title ~* :includePattern AND j.title !~* :excludePattern))
                           AND (:maxYoe::smallint IS NULL OR j.min_yoe IS NULL OR j.min_yoe <= :maxYoe)
+                          AND NOT EXISTS (SELECT 1 FROM dismissed_job d WHERE d.job_id = j.id AND d.user_id = :userId)
                         ORDER BY j.last_seen_at DESC
                         """)
                 .param("roleFilter", roleFilter)
                 .param("includePattern", ROLE_INCLUDE_PATTERN)
                 .param("excludePattern", ROLE_EXCLUDE_PATTERN)
                 .param("maxYoe", maxAcceptableYoe)
+                .param("userId", userId)
                 .query((rs, n) -> new JobSummary(rs.getLong("id"), rs.getLong("company_id"),
                         rs.getString("company_name"), rs.getString("title"), rs.getString("location"),
                         rs.getString("remote_type") == null ? null : RemoteType.valueOf(rs.getString("remote_type")),
                         rs.getString("apply_url"), instant(rs, "posted_at"), instant(rs, "last_seen_at")))
                 .list();
+    }
+
+    @Transactional
+    public void dismiss(Long jobId, Long userId) {
+        if (dismissedJobRepository.findByJobIdAndUserId(jobId, userId).isPresent()) {
+            return;
+        }
+        if (!jobRepository.existsById(jobId)) {
+            throw new EntityNotFoundException("Job " + jobId + " not found");
+        }
+        DismissedJob dismissed = new DismissedJob();
+        dismissed.setJobId(jobId);
+        dismissed.setUserId(userId);
+        dismissedJobRepository.save(dismissed);
+    }
+
+    @Transactional
+    public void undismiss(Long jobId, Long userId) {
+        dismissedJobRepository.deleteByJobIdAndUserId(jobId, userId);
     }
 
     private static java.time.Instant instant(java.sql.ResultSet rs, String column) throws java.sql.SQLException {

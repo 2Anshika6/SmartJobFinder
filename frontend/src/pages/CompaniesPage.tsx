@@ -10,7 +10,7 @@ import {
   useRejectSource,
   useStartScrape,
 } from '../api/hooks'
-import { Badge, Button, Card, ErrorNote, Spinner } from '../components/ui'
+import { Badge, Button, Card, ErrorNote, PageHeading, Spinner } from '../components/ui'
 import type { ImportResult, ReviewStatus } from '../api/types'
 import { useAuth } from '../context/auth'
 
@@ -29,9 +29,9 @@ export function CompaniesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Companies &amp; career sources</h1>
-        {canManageCatalog && <div className="flex gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <PageHeading title={canManageCatalog ? 'Companies & career sources' : 'Companies'} />
+        {canManageCatalog && <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => resolve.mutate(false)} disabled={resolve.isPending}>
             {resolve.isPending ? <Spinner /> : 'Resolve portals'}
           </Button>
@@ -56,7 +56,7 @@ export function CompaniesPage() {
       )}
 
       {coverage.data && (
-        <Card className="flex gap-6 text-sm">
+        <Card className="flex flex-wrap gap-6 text-sm">
           <Stat label="Companies" value={coverage.data.companies} />
           <Stat label="Approved source" value={coverage.data.withApprovedSource} />
           <Stat label="Pending review only" value={coverage.data.pendingReviewOnly} />
@@ -65,7 +65,7 @@ export function CompaniesPage() {
       )}
 
       <Card>
-        <div className="mb-3 flex items-center gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           <h2 className="text-base font-semibold">Career source review</h2>
           <div className="ml-auto flex gap-1">
             {(['PENDING', 'APPROVED', 'REJECTED'] as ReviewStatus[]).map((s) => (

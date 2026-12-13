@@ -113,6 +113,36 @@ class FitScorerTest {
     }
 
     @Test
+    void userWithinTheStatedRangeScoresAPerfectExperienceMatch() {
+        Job midRole = job(3, 5);
+        UserProfile midUser = user(new BigDecimal("4"));
+
+        FitScorer.Result result = scorer.score(midRole, List.of(), midUser, List.of(), List.of(), emptyCorpus);
+
+        assertThat(((Number) result.subscores().get("experienceMatch")).doubleValue()).isEqualTo(100.0);
+    }
+
+    @Test
+    void userBelowTheStatedRangeIsPenalizedEvenWhenWithinOneYearOfTheMinimum() {
+        Job midRole = job(3, 5);
+        UserProfile juniorUser = user(new BigDecimal("2"));
+
+        FitScorer.Result result = scorer.score(midRole, List.of(), juniorUser, List.of(), List.of(), emptyCorpus);
+
+        assertThat(((Number) result.subscores().get("experienceMatch")).doubleValue()).isEqualTo(75.0);
+    }
+
+    @Test
+    void userAboveTheStatedMaximumIsPenalizedTooNotJustTheMinimum() {
+        Job midRole = job(3, 5);
+        UserProfile seniorUser = user(new BigDecimal("8"));
+
+        FitScorer.Result result = scorer.score(midRole, List.of(), seniorUser, List.of(), List.of(), emptyCorpus);
+
+        assertThat(((Number) result.subscores().get("experienceMatch")).doubleValue()).isEqualTo(25.0);
+    }
+
+    @Test
     void responsibilityOverlapRewardsSharedVocabulary() {
         Job job = job(null, null);
         job.setResponsibilities(List.of("Build and operate a distributed event-driven pipeline"));

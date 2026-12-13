@@ -153,6 +153,16 @@ export const useJob = (id: number | undefined) =>
     enabled: id !== undefined,
   })
 
+/** Hides a job from the caller's own feed — never touches the job itself, so re-fetching /jobs after this just
+ *  omits it (the backend excludes dismissed jobs server-side). */
+export const useDismissJob = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (jobId: number) => api.post<void>(`/jobs/${jobId}/dismiss`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
+  })
+}
+
 /** "Paste a job link" — fetches and extracts a preview (nothing persisted) so a bad title guess can be fixed
  *  before it's submitted as a real job via useCreateJob. */
 export const useFetchJobUrlPreview = () =>
@@ -264,13 +274,13 @@ export const useScanMaster = (jobId: number | undefined) => {
   })
 }
 
-export const useScanVariant = (jobId: number | undefined) => {
+export const useScanVariant = () => {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (variantId: number) => api.post<ScanView>(`/resume/variants/${variantId}/ats-scan`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['ats-history', jobId] })
-      qc.invalidateQueries({ queryKey: ['ats-delta', jobId] })
+    onSuccess: (scan) => {
+      qc.invalidateQueries({ queryKey: ['ats-history', scan.jobId] })
+      qc.invalidateQueries({ queryKey: ['ats-delta', scan.jobId] })
     },
   })
 }

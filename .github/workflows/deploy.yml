@@ -99,6 +99,9 @@ jobs:
   deploy:
     needs: build-and-push
     runs-on: ubuntu-latest
+    # No server is configured yet — skip rather than fail the whole pipeline. Set DEPLOY_HOST (and the other two
+    # secrets this job needs) once there's a box to deploy to; until then, test+build is the whole pipeline.
+    if: ${{ secrets.DEPLOY_HOST != '' }}
     steps:
       - uses: appleboy/ssh-action@v1
         with:

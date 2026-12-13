@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMe, useUpdateMe, useUserSkills, useConfirmSkill, useResume, useUploadResume } from '../api/hooks'
-import { Button, Card, ErrorNote, Spinner } from '../components/ui'
+import { Button, Card, ErrorNote, PageHeading, Spinner } from '../components/ui'
 import type { UserSkillView } from '../api/types'
 
 export function ProfilePage() {
@@ -31,8 +31,11 @@ export function ProfilePage() {
 
   return (
     <div className="space-y-6">
+      <PageHeading title="Resume & profile" description="Add your resume and review the skills JobFit uses to assess your fit." />
+      <ResumeSection />
+      <SkillsSection />
       <Card>
-        <h2 className="mb-3 text-base font-semibold">Your profile</h2>
+        <h2 className="mb-3 text-base font-semibold">Profile details</h2>
         {me.isLoading && <Spinner />}
         {me.data && (
           <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-3">
@@ -55,7 +58,7 @@ export function ProfilePage() {
               />
             </label>
             <label className="flex flex-col gap-1 text-sm">
-              Total YoE
+              Years of experience
               <input
                 type="number"
                 min={0}
@@ -92,8 +95,6 @@ export function ProfilePage() {
         {update.isSuccess && <p className="mt-2 text-sm text-emerald-700 dark:text-emerald-400">Saved.</p>}
       </Card>
 
-      <ResumeSection />
-      <SkillsSection />
     </div>
   )
 }
@@ -116,8 +117,8 @@ function ResumeSection() {
 
   return (
     <Card>
-      <h2 className="mb-3 text-base font-semibold">Master resume</h2>
-      {resume.data ? (
+      <h2 className="mb-3 text-base font-semibold">Your resume</h2>
+      {resume.isLoading ? <Spinner /> : resume.data ? (
         <div className="text-sm">
           <div>
             {resume.data.filename} — uploaded {new Date(resume.data.uploadedAt).toLocaleString()}
@@ -127,7 +128,11 @@ function ResumeSection() {
         <p className="text-sm text-slate-500">No resume uploaded yet.</p>
       )}
       <div className="mt-3">
-        <input type="file" accept=".pdf,.docx" onChange={onFile} disabled={upload.isPending} />
+        <label className="grid justify-items-start gap-2 text-sm">
+          <span className="font-medium">{resume.data ? 'Replace resume' : 'Upload resume'} (PDF or Word)</span>
+          <input type="file" accept=".pdf,.docx" onChange={onFile} disabled={upload.isPending}
+            className="max-w-full file:mr-3 file:rounded-lg file:bg-violet-100 file:px-3 file:py-2 file:font-medium file:text-violet-800" />
+        </label>
         {upload.isPending && <span className="ml-2 text-sm text-slate-500">Uploading &amp; parsing…</span>}
       </div>
       {upload.isError && <div className="mt-2"><ErrorNote message={upload.error.message} /></div>}
@@ -156,12 +161,12 @@ function SkillsSection() {
 function SkillRow({ skill }: { skill: UserSkillView }) {
   const confirm = useConfirmSkill()
   return (
-    <div className="flex items-center justify-between gap-3 rounded-md border border-slate-200 px-3 py-2 text-sm dark:border-slate-800">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 px-3 py-2 text-sm dark:border-slate-800">
       <div>
         <span className="font-medium">{skill.skill}</span>
         {skill.category && <span className="ml-2 text-xs text-slate-500">{skill.category}</span>}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {skill.proficiency ? (
           <span className="text-xs text-slate-500">Proficiency {skill.proficiency}/5</span>
         ) : (
@@ -170,6 +175,8 @@ function SkillRow({ skill }: { skill: UserSkillView }) {
         {[1, 2, 3, 4, 5].map((n) => (
           <button
             key={n}
+            aria-label={`${skill.skill} proficiency ${n} out of 5`}
+            aria-pressed={skill.proficiency === n}
             onClick={() => confirm.mutate({ skillId: skill.id, proficiency: n })}
             className={`h-5 w-5 rounded text-xs ${
               skill.proficiency === n
