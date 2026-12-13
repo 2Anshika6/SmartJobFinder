@@ -217,8 +217,10 @@ export const useUploadResume = () => {
       return api.postForm<ResumeMasterView>('/profile/me/resume', form)
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['resume'] })
-      qc.invalidateQueries({ queryKey: ['user-skills'] })
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: ['resume'] }),
+        qc.invalidateQueries({ queryKey: ['user-skills'] }),
+      ])
     },
   })
 }

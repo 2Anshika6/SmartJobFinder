@@ -150,6 +150,7 @@ export interface UserSkillView {
 }
 
 export interface ResumeMasterView {
+  supportsTailoring?: boolean
   id: number
   userId: number
   filename: string

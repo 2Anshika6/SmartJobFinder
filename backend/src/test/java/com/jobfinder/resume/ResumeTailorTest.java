@@ -102,13 +102,24 @@ class ResumeTailorTest {
     }
 
     @Test
-    void rejectsPdfMasterBeforeQueueingTailoring() throws Exception {
+    void rejectsActivePdfAndAllowsReusingAnOlderWordResume() throws Exception {
         long userId = ProfileTestSupport.create(profiles, "PDF Owner").getId();
-        resumeService.upload(userId, new MockMultipartFile("file", "resume.pdf", "application/pdf",
+        var word = new MockMultipartFile("file", "resume.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+        var original = resumeService.upload(userId, word);
+        var pdf = resumeService.upload(userId, new MockMultipartFile("file", "resume.pdf", "application/pdf",
                 UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8)));
+        assertThat(pdf.supportsTailoring()).isFalse();
         Job job = job("PDF Workflow Engineer");
         org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
-                .isThrownBy(() -> tailorService.requestTailoring(job.getId(), userId)).withMessageContaining("DOCX");
+                .isThrownBy(() -> tailorService.requestTailoring(job.getId(), userId)).withMessageContaining(".docx");
+
+        var restored = resumeService.upload(userId, word);
+        assertThat(restored.id()).isEqualTo(original.id());
+        assertThat(restored.supportsTailoring()).isTrue();
+        assertThat(resumeService.latest(userId).orElseThrow().id()).isEqualTo(original.id());
+        assertThat(tailorService.requestTailoring(job.getId(), userId).masterId()).isEqualTo(original.id());
     }
 
     @Test

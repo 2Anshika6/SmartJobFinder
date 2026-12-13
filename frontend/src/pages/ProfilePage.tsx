@@ -118,6 +118,7 @@ function ResumeSection() {
   return (
     <Card>
       <h2 className="mb-3 text-base font-semibold">Your resume</h2>
+      <p className="mb-3 text-sm">PDF and Word (.docx) work for ATS scans. To tailor your resume for a job, upload a Word file.</p>
       {resume.isLoading ? <Spinner /> : resume.data ? (
         <div className="text-sm">
           <div>

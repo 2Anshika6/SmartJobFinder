@@ -22,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -56,8 +55,8 @@ public class ResumeTailorService {
         Job job = jobs.findById(jobId).orElseThrow(() -> new EntityNotFoundException("Job " + jobId + " not found"));
         ResumeMaster master = resumeMasters.findFirstByUserIdOrderByUploadedAtDesc(userId)
                 .orElseThrow(() -> new EntityNotFoundException("No resume uploaded for user " + userId));
-        if (!master.getS3Key().toLowerCase(Locale.ROOT).endsWith(".docx")) {
-            throw new IllegalArgumentException("Upload a DOCX master resume before requesting tailoring");
+        if (!master.supportsTailoring()) {
+            throw new IllegalArgumentException("Resume tailoring requires a Word (.docx) file. Upload a Word copy and try again.");
         }
 
         ResumeVariant variant = new ResumeVariant();

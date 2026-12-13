@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -25,8 +26,8 @@ import java.util.UUID;
 import java.util.Set;
 
 /**
- * Phase 7. Upload is idempotent on (user, content hash): re-uploading the same file returns the existing master
- * without touching S3 or the ai-service again — resumes rarely change and both cost something.
+ * Upload reuses an existing master for the same user and content hash. Reusing an older master makes it
+ * current without writing another object or parsing the resume again.
  */
 @Service
 @RequiredArgsConstructor
@@ -58,7 +59,12 @@ public class ResumeService {
 
         Optional<ResumeMaster> existing = resumes.findByUserIdAndContentSha256(userId, sha256);
         if (existing.isPresent()) {
-            return ResumeMasterView.from(existing.get());
+            ResumeMaster master = existing.get();
+            ResumeMaster latest = resumes.findFirstByUserIdOrderByUploadedAtDesc(userId).orElseThrow();
+            if (!master.getId().equals(latest.getId())) {
+                master.setUploadedAt(Instant.now());
+            }
+            return ResumeMasterView.from(master);
         }
 
         String extension = contentType.contains("pdf") ? "pdf" : "docx";

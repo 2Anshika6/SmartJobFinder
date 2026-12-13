@@ -17,6 +17,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Map;
 
 /** The user's original resume. The file stays in S3; only its coordinates and parsed content are stored. */
@@ -58,4 +59,8 @@ public class ResumeMaster {
 
     @Column(nullable = false)
     private Instant uploadedAt = Instant.now();
+
+    boolean supportsTailoring() {
+        return s3Key.toLowerCase(Locale.ROOT).endsWith(".docx");
+    }
 }

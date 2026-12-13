@@ -8,6 +8,8 @@ import {
   useScanMaster,
   useScanVariant,
   useRequestTailoring,
+  useResume,
+  useUploadResume,
   useVariant,
   useDownloadVariant,
   useApplications,
@@ -92,7 +94,7 @@ export function JobDetailPage() {
 
       <div className="space-y-4">
         <FitCard fitScore={match.data} loading={match.isLoading} />
-        {id !== undefined && <TailorCard jobId={id} />}
+        {id !== undefined && <TailorCard key={id} jobId={id} />}
         {id !== undefined && <AtsCard key={id} jobId={id} />}
       </div>
     </div>
@@ -167,22 +169,67 @@ function SkillList({ label, skills, tone }: { label: string; skills: string[]; t
 }
 
 function TailorCard({ jobId }: { jobId: number }) {
+  const resume = useResume()
+  const upload = useUploadResume()
   const requestTailoring = useRequestTailoring(jobId)
+  const [invalidFile, setInvalidFile] = useState(false)
   const [variantId, setVariantId] = useState<number>()
   const variant = useVariant(variantId, { poll: true })
   const download = useDownloadVariant(variantId)
 
   const status = variant.data?.claimGuardStatus
+  const noResume = resume.error instanceof ApiError && resume.error.status === 404
+  const canTailor = resume.data?.supportsTailoring ?? Boolean(resume.data?.filename.toLowerCase().endsWith('.docx'))
 
   return (
     <Card>
       <h2 className="mb-3 text-base font-semibold">Tailor resume</h2>
-      <Button
-        onClick={() => requestTailoring.mutate(undefined, { onSuccess: (v) => setVariantId(v.id) })}
-        disabled={requestTailoring.isPending || (variantId !== undefined && status === 'PENDING')}
-      >
-        {requestTailoring.isPending ? <Spinner /> : 'Generate tailored resume'}
-      </Button>
+      {resume.isPending && <p className="text-sm">Checking your resume…</p>}
+      {resume.isError && !noResume && (
+        <div className="space-y-2">
+          <ErrorNote message="Couldn’t check your uploaded resume." />
+          <Button variant="secondary" onClick={() => void resume.refetch()} disabled={resume.isFetching}>Try again</Button>
+        </div>
+      )}
+      {!resume.isPending && (noResume || (resume.data && !canTailor)) && (
+        <div className="space-y-3 text-sm">
+          <p>{resume.data
+            ? `Your current resume is ${resume.data.filename}. Upload a Word (.docx) copy to use for tailoring and future ATS scans.`
+            : 'Upload a Word (.docx) resume to get started.'}</p>
+          <label className="block font-medium">
+            Upload Word resume
+            <input
+              type="file"
+              accept=".docx"
+              disabled={upload.isPending}
+              className="mt-1 block max-w-full file:mr-2 file:rounded-lg file:bg-violet-100 file:px-3 file:py-2 file:font-medium file:text-violet-800"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (!file) return
+                const isWord = file.name.toLowerCase().endsWith('.docx')
+                setInvalidFile(!isWord)
+                upload.reset()
+                if (isWord) upload.mutate(file, { onSuccess: () => requestTailoring.reset() })
+              }}
+            />
+          </label>
+          {invalidFile && <ErrorNote message="Choose a Word (.docx) file." />}
+        </div>
+      )}
+      {upload.isPending && <p className="mt-2 text-sm" role="status">Uploading and reading your resume…</p>}
+      {upload.isError && <div className="mt-2"><ErrorNote message={upload.error.message} /></div>}
+      {canTailor && (
+        <>
+          <p className="mb-3 break-words text-sm">Using {resume.data?.filename}</p>
+          <Button
+            onClick={() => requestTailoring.mutate(undefined, { onSuccess: (v) => setVariantId(v.id) })}
+            disabled={resume.isError || upload.isPending || requestTailoring.isPending || status === 'PENDING'}
+          >
+            {requestTailoring.isPending ? 'Starting tailoring…' : 'Generate tailored resume'}
+          </Button>
+        </>
+      )}
       {requestTailoring.isError && <div className="mt-2"><ErrorNote message={requestTailoring.error.message} /></div>}
 
       {variantId && (
