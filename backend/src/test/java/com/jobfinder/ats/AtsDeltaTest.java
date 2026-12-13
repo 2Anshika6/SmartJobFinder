@@ -113,6 +113,12 @@ class AtsDeltaTest {
         tailorService.processTailoring(requested.id(), job.getId(), userId);
         ScanView after = scanService.scanVariantAfter(requested.id(), userId);
 
+        resumeService.upload(userId, new MockMultipartFile("file", "new-resume.docx", file.getContentType(),
+                ("new resume " + tag).getBytes(StandardCharsets.UTF_8)));
+        ScanView unrelatedBefore = scanService.scanMasterBefore(job.getId(), userId);
+        assertThat(scans.findById(unrelatedBefore.id()).orElseThrow().getMasterId())
+                .isNotEqualTo(scans.findById(before.id()).orElseThrow().getMasterId());
+
         AtsDeltaView delta = scanService.delta(job.getId(), userId);
         assertThat(delta.beforeScore()).isEqualByComparingTo(before.totalScore());
         assertThat(delta.afterScore()).isEqualByComparingTo(after.totalScore());

@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
-import { useAuth } from './context/AuthContext'
+import { useAuth } from './context/auth'
 import { JobsPage } from './pages/JobsPage'
 import { JobDetailPage } from './pages/JobDetailPage'
 import { CompaniesPage } from './pages/CompaniesPage'

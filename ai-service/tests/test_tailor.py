@@ -88,3 +88,14 @@ def test_tailor_resume_recovers_after_one_retry(monkeypatch) -> None:
 
     assert result.claim_guard_status == "PASSED"
     assert result.tailored_docx_base64 is not None
+
+
+def test_tailor_rejects_source_text_that_cannot_be_applied(monkeypatch) -> None:
+    monkeypatch.setattr("app.tailor.settings.gemini_api_key", "test-key")
+    monkeypatch.setattr("app.tailor.download", lambda url: (_sample_docx_bytes(), None))
+    missing = TailorEdit(section="Experience", original="Nonexistent source text.",
+                         revised="Built a Python service.", rationale="Test")
+    monkeypatch.setattr("app.tailor._propose_edits", lambda *args, **kwargs: [missing])
+    result = tailor_resume(_request())
+    assert result.claim_guard_status == "REJECTED"
+    assert result.tailored_docx_base64 is None

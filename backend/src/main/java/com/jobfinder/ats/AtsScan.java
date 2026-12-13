@@ -50,6 +50,11 @@ public class AtsScan {
     @Column(nullable = false)
     private Long userId;
 
+    private Long masterId;
+
+    @Column(length = 64)
+    private String jdHash;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private ResumeRef resumeRef;

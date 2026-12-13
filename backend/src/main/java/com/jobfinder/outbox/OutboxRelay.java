@@ -21,7 +21,7 @@ import java.util.concurrent.TimeoutException;
 /**
  * Polls the outbox and publishes to Kafka. Delivery is at-least-once: a row is marked published only after the
  * broker acknowledged it, so a crash between send and commit re-sends it, and consumers are idempotent for
- * exactly that reason. On the first failed send in a batch the rest stay unpublished, which keeps per-key order.
+ * exactly that reason. Each batch claims at most the earliest unpublished event for a topic and key.
  */
 @Slf4j
 @Component
@@ -67,18 +67,18 @@ public class OutboxRelay {
         List<CompletableFuture<SendResult<String, String>>> sends = batch.stream().map(this::send).toList();
 
         Instant now = Instant.now();
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(sendTimeoutMs);
         int published = 0;
         for (int i = 0; i < batch.size(); i++) {
             OutboxEvent event = batch.get(i);
             try {
-                sends.get(i).get(sendTimeoutMs, TimeUnit.MILLISECONDS);
+                sends.get(i).get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
                 event.setPublishedAt(now);
                 published++;
             } catch (ExecutionException | TimeoutException e) {
                 event.setAttempts(event.getAttempts() + 1);
                 log.warn("Outbox event {} to {} failed (attempt {}), retrying next poll: {}", event.getId(),
                         event.getTopic(), event.getAttempts(), e.getMessage());
-                break;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 break;

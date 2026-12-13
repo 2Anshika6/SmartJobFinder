@@ -7,6 +7,7 @@ import com.jobfinder.company.CompanyRepository;
 import com.jobfinder.company.ReviewStatus;
 import com.jobfinder.pipeline.PipelineRun;
 import com.jobfinder.pipeline.PipelineRunRepository;
+import com.jobfinder.pipeline.PipelineRunRecovery;
 import com.jobfinder.pipeline.PipelineRunStatus;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -16,7 +17,6 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,7 +35,6 @@ public class PortalResolutionService {
 
     public static final String RUN_KIND = "PORTAL_RESOLUTION";
     static final String LOCK_KEY = "lock:portal-resolution";
-    private static final Duration LOCK_TTL = Duration.ofHours(2);
 
     /** Deletes the lock only if we still own it, so an expired-then-reacquired lock is never released by us. */
     private static final RedisScript<Long> RELEASE = RedisScript.of(
@@ -55,11 +54,12 @@ public class PortalResolutionService {
     private final TransactionTemplate tx;
     private final StringRedisTemplate redis;
     private final TaskExecutor executor;
+    private final PipelineRunRecovery recovery;
 
     public PortalResolutionService(PortalResolver resolver, CompanyRepository companies,
                                    CareerSourceRepository sources, PipelineRunRepository runs,
                                    TransactionTemplate tx, StringRedisTemplate redis,
-                                   @Qualifier("applicationTaskExecutor") TaskExecutor executor) {
+                                   @Qualifier("applicationTaskExecutor") TaskExecutor executor, PipelineRunRecovery recovery) {
         this.resolver = resolver;
         this.companies = companies;
         this.sources = sources;
@@ -67,12 +67,13 @@ public class PortalResolutionService {
         this.tx = tx;
         this.redis = redis;
         this.executor = executor;
+        this.recovery = recovery;
     }
 
     /** Starts a run and returns its id immediately; progress is visible on the pipeline_run row. */
     public long start(boolean force) {
         String lockToken = UUID.randomUUID().toString();
-        if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(LOCK_KEY, lockToken, LOCK_TTL))) {
+        if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(LOCK_KEY, lockToken, PipelineRunRecovery.LEASE_TTL))) {
             throw new AlreadyRunningException();
         }
         PipelineRun run;
@@ -85,18 +86,28 @@ public class PortalResolutionService {
             throw e;
         }
         long runId = run.getId();
-        executor.execute(() -> {
-            try {
-                resolveAll(runId, force);
-            } finally {
-                release(lockToken);
-            }
-        });
+        try {
+            executor.execute(() -> {
+                try {
+                    resolveAll(runId, force, lockToken);
+                } finally {
+                    release(lockToken);
+                }
+            });
+        } catch (RuntimeException e) {
+            release(lockToken);
+            finish(run, PipelineRunStatus.FAILED, "Portal resolution worker could not be started");
+            throw e;
+        }
         return runId;
     }
 
     /** Synchronous body of a run. Package-visible for tests. */
     void resolveAll(long runId, boolean force) {
+        resolveAll(runId, force, null);
+    }
+
+    private void resolveAll(long runId, boolean force, String lockToken) {
         PipelineRun run = runs.findById(runId).orElseThrow();
         Map<String, Object> stats = new LinkedHashMap<>();
         int processed = 0, resolved = 0, unresolved = 0, candidates = 0, failed = 0;
@@ -109,6 +120,7 @@ public class PortalResolutionService {
             stats.put("skippedAlreadyResolved", skip.size());
 
             for (Company company : todo) {
+                recovery.heartbeat(run, LOCK_KEY, lockToken);
                 try {
                     List<PortalCandidate> found = resolver.resolve(company.getName());
                     int stored = store(company.getId(), found);

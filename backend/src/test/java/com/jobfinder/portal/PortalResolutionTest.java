@@ -20,6 +20,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import com.jobfinder.profile.ProfileTestSupport;
+import com.jobfinder.profile.UserProfileRepository;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -111,6 +113,14 @@ class PortalResolutionTest {
     static final List<String> NAMES =
             List.of("Acme Robotics", "Betaworks", "Gammaflow", "Delta Hiring", "Blocked Co", "Nowhere Inc");
 
+    @Autowired UserProfileRepository operatorProfiles;
+    private Long operatorId;
+
+    @org.junit.jupiter.api.BeforeEach
+    void createCatalogOperator() {
+        operatorId = ProfileTestSupport.operatorId(operatorProfiles);
+    }
+
     @Test
     @Order(1)
     void resolvesEachKindOfEvidenceAndNeverApprovesOnItsOwn() throws Exception {
@@ -160,7 +170,7 @@ class PortalResolutionTest {
         runSynchronously(false);
         assertThat(sources.findAll()).hasSize(before);
 
-        mvc.perform(get("/api/career-sources/coverage").with(authAs(jwt, 1L)))
+        mvc.perform(get("/api/career-sources/coverage").with(authAs(jwt, operatorId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.noSource[?(@ == 'Nowhere Inc')]").exists())
                 .andExpect(jsonPath("$.noSource[?(@ == 'Acme Robotics')]").doesNotExist());
@@ -173,29 +183,29 @@ class PortalResolutionTest {
         CareerSource beta = only("Betaworks").get(0);
         CareerSource acme = only("Acme Robotics").get(0);
 
-        mvc.perform(post("/api/career-sources/{id}/approve", acme.getId()).with(authAs(jwt, 1L)))
+        mvc.perform(post("/api/career-sources/{id}/approve", acme.getId()).with(authAs(jwt, operatorId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reviewStatus").value("APPROVED"))
                 .andExpect(jsonPath("$.verifiedAt").isNotEmpty());
-        mvc.perform(post("/api/career-sources/{id}/reject", beta.getId()).with(authAs(jwt, 1L)))
+        mvc.perform(post("/api/career-sources/{id}/reject", beta.getId()).with(authAs(jwt, operatorId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reviewStatus").value("REJECTED"));
 
         long nowhereId = companies.findByNameIgnoreCase("Nowhere Inc").orElseThrow().getId();
-        mvc.perform(post("/api/career-sources").with(authAs(jwt, 1L)).contentType(MediaType.APPLICATION_JSON).content("""
+        mvc.perform(post("/api/career-sources").with(authAs(jwt, operatorId)).contentType(MediaType.APPLICATION_JSON).content("""
                         {"companyId": %d, "atsVendor": "CUSTOM", "portalUrl": "https://careers.nowhere.example",
                          "scrapeStrategy": "MANUAL"}
                         """.formatted(nowhereId)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.reviewStatus").value("APPROVED"));
 
-        mvc.perform(post("/api/career-sources").with(authAs(jwt, 1L)).contentType(MediaType.APPLICATION_JSON).content("""
+        mvc.perform(post("/api/career-sources").with(authAs(jwt, operatorId)).contentType(MediaType.APPLICATION_JSON).content("""
                         {"companyId": %d, "atsVendor": "CUSTOM", "portalUrl": "javascript:alert(1)",
                          "scrapeStrategy": "MANUAL"}
                         """.formatted(nowhereId)))
                 .andExpect(status().isBadRequest());
 
-        mvc.perform(get("/api/career-sources").with(authAs(jwt, 1L)).param("status", "APPROVED"))
+        mvc.perform(get("/api/career-sources").with(authAs(jwt, operatorId)).param("status", "APPROVED"))
                 .andExpect(jsonPath("$[?(@.companyName == 'Acme Robotics')]").exists())
                 .andExpect(jsonPath("$[?(@.companyName == 'Betaworks')]").doesNotExist());
     }
@@ -205,7 +215,7 @@ class PortalResolutionTest {
     void onlyOneRunAtATime() throws Exception {
         redis.opsForValue().set(PortalResolutionService.LOCK_KEY, "someone-else", Duration.ofMinutes(1));
         try {
-            mvc.perform(post("/api/career-sources/resolve").with(authAs(jwt, 1L))).andExpect(status().isConflict());
+            mvc.perform(post("/api/career-sources/resolve").with(authAs(jwt, operatorId))).andExpect(status().isConflict());
         } finally {
             redis.delete(PortalResolutionService.LOCK_KEY);
         }

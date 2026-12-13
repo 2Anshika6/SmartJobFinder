@@ -24,6 +24,15 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtService jwt;
 
+    /** Without this, an unhandled exception on an authenticated route (e.g. a downstream S3/AI-service failure)
+     *  loses its 500 on Tomcat's internal forward to /error: this filter is skipped on that second pass by
+     *  default, so the security context is empty and AuthorizationFilter rejects it as a misleading 401
+     *  "Missing or invalid token" instead of the real error. */
+    @Override
+    protected boolean shouldNotFilterErrorDispatch() {
+        return false;
+    }
+
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response,
                                     @NonNull FilterChain chain) throws ServletException, IOException {

@@ -5,6 +5,8 @@ import com.jobfinder.auth.JwtService;
 import com.jobfinder.config.CacheConfig;
 import com.jobfinder.ratelimit.TokenBucketRateLimiter.Limit;
 import org.junit.jupiter.api.Test;
+import com.jobfinder.profile.ProfileTestSupport;
+import com.jobfinder.profile.UserProfileRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -31,6 +33,14 @@ class RedisIntegrationTest {
     @Autowired StringRedisTemplate redis;
     @Autowired MockMvc mvc;
     @Autowired JwtService jwt;
+
+    @Autowired UserProfileRepository operatorProfiles;
+    private Long operatorId;
+
+    @org.junit.jupiter.api.BeforeEach
+    void createCatalogOperator() {
+        operatorId = ProfileTestSupport.operatorId(operatorProfiles);
+    }
 
     @Test
     void bucketAllowsBurstThenMakesCallersWait() {
@@ -60,17 +70,17 @@ class RedisIntegrationTest {
     @Test
     void companyListIsCachedInRedisAndEvictedAfterAWrite() throws Exception {
         String cacheKey = "cache:" + CacheConfig.COMPANIES + "::SimpleKey []";
-        mvc.perform(get("/api/companies").with(authAs(jwt, 1L))).andExpect(status().isOk());
+        mvc.perform(get("/api/companies").with(authAs(jwt, operatorId))).andExpect(status().isOk());
         assertThat(redis.hasKey(cacheKey)).isTrue();
 
         String name = "Cache Test Co " + UUID.randomUUID();
-        mvc.perform(post("/api/companies").with(authAs(jwt, 1L)).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/companies").with(authAs(jwt, operatorId)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"" + name + "\"}"))
                 .andExpect(status().isCreated());
         assertThat(redis.hasKey(cacheKey)).isFalse();
 
         // The next read sees the new company, i.e. the cache was not serving stale data.
-        mvc.perform(get("/api/companies").with(authAs(jwt, 1L)))
+        mvc.perform(get("/api/companies").with(authAs(jwt, operatorId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.name == '" + name + "')]").exists());
     }

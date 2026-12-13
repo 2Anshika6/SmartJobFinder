@@ -92,10 +92,23 @@ class ResumeTailorTest {
 
         tailorService.processTailoring(requested.id(), job.getId(), userId);
 
-        ResumeVariantView done = tailorService.get(requested.id()).orElseThrow();
+        ResumeVariantView done = tailorService.get(requested.id(), userId).orElseThrow();
         assertThat(done.claimGuardStatus()).isEqualTo(ClaimGuardStatus.PASSED);
         assertThat(done.downloadable()).isTrue();
         assertThat(done.diffJson()).containsKey("edits");
+        assertThat(tailorService.download(done.id(), userId)).contains("X-Amz-Signature", "response-content-disposition");
+        tailorService.processTailoring(requested.id(), job.getId(), userId);
+        assertThat(tailorService.get(requested.id(), userId).orElseThrow()).isEqualTo(done);
+    }
+
+    @Test
+    void rejectsPdfMasterBeforeQueueingTailoring() throws Exception {
+        long userId = ProfileTestSupport.create(profiles, "PDF Owner").getId();
+        resumeService.upload(userId, new MockMultipartFile("file", "resume.pdf", "application/pdf",
+                UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8)));
+        Job job = job("PDF Workflow Engineer");
+        org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> tailorService.requestTailoring(job.getId(), userId)).withMessageContaining("DOCX");
     }
 
     @Test
@@ -114,7 +127,7 @@ class ResumeTailorTest {
         ResumeVariantView requested = tailorService.requestTailoring(job.getId(), userId);
         tailorService.processTailoring(requested.id(), job.getId(), userId);
 
-        ResumeVariantView done = tailorService.get(requested.id()).orElseThrow();
+        ResumeVariantView done = tailorService.get(requested.id(), userId).orElseThrow();
         assertThat(done.claimGuardStatus()).isEqualTo(ClaimGuardStatus.REJECTED);
         assertThat(done.downloadable()).isFalse();
     }

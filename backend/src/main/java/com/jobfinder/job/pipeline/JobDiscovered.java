@@ -18,7 +18,20 @@ public record JobDiscovered(
         EmploymentType employmentType,
         Instant postedAt,
         String applyUrl,
-        @NotBlank String jdRaw) {
+        @NotBlank String jdRaw,
+        Long sourceId,
+        Long snapshotRunId) {
+
+    public JobDiscovered(Long companyId, String externalId, String title, String location, RemoteType remoteType,
+                         EmploymentType employmentType, Instant postedAt, String applyUrl, String jdRaw) {
+        this(companyId, externalId, title, location, remoteType, employmentType, postedAt, applyUrl, jdRaw, null, null);
+    }
+
+    public String postingKey() {
+        if (externalId != null && !externalId.isBlank()) return "id:" + externalId.strip();
+        if (applyUrl != null && !applyUrl.isBlank()) return "url:" + applyUrl.strip();
+        return "jd:" + com.jobfinder.job.JdHasher.hash(title + "\n" + location + "\n" + jdRaw);
+    }
 
     public static final String TYPE = "JobDiscovered";
 }

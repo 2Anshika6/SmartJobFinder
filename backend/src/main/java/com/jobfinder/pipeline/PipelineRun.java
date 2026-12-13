@@ -38,6 +38,9 @@ public class PipelineRun {
 
     private Instant finishedAt;
 
+    @Column(nullable = false)
+    private Instant heartbeatAt = Instant.now();
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private PipelineRunStatus status = PipelineRunStatus.RUNNING;

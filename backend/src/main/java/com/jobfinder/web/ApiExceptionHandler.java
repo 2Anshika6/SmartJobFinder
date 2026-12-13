@@ -10,10 +10,16 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 
 /** Maps domain and database errors to RFC 7807 problem responses instead of a generic 500. */
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    @ExceptionHandler(ResponseStatusException.class)
+    ProblemDetail responseStatus(ResponseStatusException e) {
+        return e.getBody();
+    }
 
     @ExceptionHandler(EntityNotFoundException.class)
     ProblemDetail notFound(EntityNotFoundException e) {

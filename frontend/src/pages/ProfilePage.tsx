@@ -1,35 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMe, useUpdateMe, useUserSkills, useConfirmSkill, useResume, useUploadResume } from '../api/hooks'
 import { Button, Card, ErrorNote, Spinner } from '../components/ui'
 import type { UserSkillView } from '../api/types'
 
-const emptyForm = { name: '', totalYoe: '', targetRoles: '', targetLocations: '' }
-
 export function ProfilePage() {
   const me = useMe()
   const update = useUpdateMe()
-  const [form, setForm] = useState(emptyForm)
+  const [draft, setForm] = useState<{
+    name: string
+    totalYoe: string
+    targetRoles: string
+    targetLocations: string
+  }>()
+  const form = draft ?? {
+    name: me.data?.name ?? '',
+    totalYoe: me.data?.totalYoe != null ? String(me.data.totalYoe) : '',
+    targetRoles: me.data?.targetRoles.join(', ') ?? '',
+    targetLocations: me.data?.targetLocations.join(', ') ?? '',
+  }
 
-  // Seeds the form once the profile loads — after that the form owns its own state so typing isn't clobbered
-  // by a background refetch.
-  useEffect(() => {
-    if (!me.data) return
-    setForm({
-      name: me.data.name,
-      totalYoe: me.data.totalYoe != null ? String(me.data.totalYoe) : '',
-      targetRoles: me.data.targetRoles.join(', '),
-      targetLocations: me.data.targetLocations.join(', '),
-    })
-  }, [me.data])
-
-  const onSubmit = async (e: React.FormEvent) => {
+  const onSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    await update.mutateAsync({
+    update.mutate({
       name: form.name,
       totalYoe: form.totalYoe ? Number(form.totalYoe) : null,
       targetRoles: splitList(form.targetRoles),
       targetLocations: splitList(form.targetLocations),
-    })
+    }, { onSuccess: () => setForm(undefined) })
   }
 
   return (

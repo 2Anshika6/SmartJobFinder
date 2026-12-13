@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     service_name: str = "jobfit-ai-service"
     redis_port: int = 6379
     kafka_bootstrap_servers: str = "localhost:9092"
+    ai_service_token: str = ""
+    s3_bucket: str = "jobfit-resumes-dev"
+    aws_region: str = "ap-south-1"
+    s3_endpoint: str = ""
 
     # Unset in dev until the user adds it to infra/.env. Extraction then falls back to taxonomy-only rather
     # than failing — see app/extract.py.

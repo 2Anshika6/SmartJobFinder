@@ -50,7 +50,7 @@ public class AtsScanService {
         List<JobTech> skills = jobTech.findByJobIdOrderByRequirementAscSkillAsc(jobId);
 
         AtsScorer.Result result = scorer.score(buildInputFromMaster(master, job, skills));
-        return ScanView.from(scans.save(newScan(job, userId, ResumeRef.MASTER, null, ScanPhase.BEFORE, result)));
+        return ScanView.from(scans.save(newScan(job, userId, master.getId(), null, result)));
     }
 
     /** The variant must already be PASSED and uploaded (Phase 9) — there is nothing to scan otherwise. Re-parses
@@ -58,7 +58,7 @@ public class AtsScanService {
      *  since the whole point is to see the document as it will actually reach an ATS. */
     @Transactional
     public ScanView scanVariantAfter(Long variantId, Long userId) {
-        ResumeVariant variant = resumeVariants.findById(variantId)
+        ResumeVariant variant = resumeVariants.findByIdAndMasterUserId(variantId, userId)
                 .orElseThrow(() -> new EntityNotFoundException("Resume variant " + variantId + " not found"));
         if (variant.getClaimGuardStatus() != ClaimGuardStatus.PASSED || variant.getS3Key() == null) {
             throw new IllegalArgumentException(
@@ -71,7 +71,7 @@ public class AtsScanService {
         ResumeParseResponse parsed = aiServiceClient.parseResume(presignedUrl, DOCX_CONTENT_TYPE, "variant.docx");
         AtsScorer.Result result = scorer.score(buildInputFromParsed(parsed, job, skills));
 
-        return ScanView.from(scans.save(newScan(job, userId, ResumeRef.VARIANT, variant, ScanPhase.AFTER, result)));
+        return ScanView.from(scans.save(newScan(job, userId, variant.getMaster().getId(), variant, result)));
     }
 
     @Transactional(readOnly = true)
@@ -83,11 +83,16 @@ public class AtsScanService {
      *  incomparable, not just different (docs/PLAN.md, Phase 10). */
     @Transactional(readOnly = true)
     public AtsDeltaView delta(Long jobId, Long userId) {
-        AtsScan before = scans.findFirstByJobIdAndUserIdAndPhaseOrderByScannedAtDesc(jobId, userId, ScanPhase.BEFORE)
-                .orElseThrow(() -> new EntityNotFoundException("No BEFORE (master) ATS scan yet for job " + jobId));
         AtsScan after = scans.findFirstByJobIdAndUserIdAndPhaseOrderByScannedAtDesc(jobId, userId, ScanPhase.AFTER)
                 .orElseThrow(() -> new EntityNotFoundException(
                         "No AFTER (tailored variant) ATS scan yet for job " + jobId));
+        if (after.getMasterId() == null || after.getJdHash() == null) {
+            throw new EntityNotFoundException("Repeat both scans to record their resume and posting versions");
+        }
+        AtsScan before = scans.findFirstByJobIdAndUserIdAndPhaseAndMasterIdAndJdHashOrderByScannedAtDescIdDesc(
+                        jobId, userId, ScanPhase.BEFORE, after.getMasterId(), after.getJdHash())
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "No BEFORE scan for the same master resume and posting version"));
         if (!before.getScorerVersion().equals(after.getScorerVersion())) {
             throw new IllegalArgumentException("Cannot compare scans from different scorer versions (before="
                     + before.getScorerVersion() + ", after=" + after.getScorerVersion() + ")");
@@ -98,14 +103,16 @@ public class AtsScanService {
                 before.getScorerVersion());
     }
 
-    private static AtsScan newScan(Job job, Long userId, ResumeRef ref, ResumeVariant variant, ScanPhase phase,
+    private static AtsScan newScan(Job job, Long userId, Long masterId, ResumeVariant variant,
                                    AtsScorer.Result result) {
         AtsScan scan = new AtsScan();
         scan.setJob(job);
         scan.setUserId(userId);
-        scan.setResumeRef(ref);
+        scan.setMasterId(masterId);
+        scan.setJdHash(job.getJdHash());
+        scan.setResumeRef(variant == null ? ResumeRef.MASTER : ResumeRef.VARIANT);
         scan.setVariant(variant);
-        scan.setPhase(phase);
+        scan.setPhase(variant == null ? ScanPhase.BEFORE : ScanPhase.AFTER);
         scan.setTotalScore(result.totalScore());
         scan.setSubscoresJson(result.subscores());
         scan.setMissingKeywords(result.missingKeywords());

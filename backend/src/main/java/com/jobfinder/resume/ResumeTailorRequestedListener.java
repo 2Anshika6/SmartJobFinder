@@ -51,6 +51,12 @@ public class ResumeTailorRequestedListener {
 
     @DltHandler
     public void onDeadLetter(ConsumerRecord<String, String> record) {
+        try {
+            tailorService.failTailoring(parser.parse(record.value(), ResumeTailorRequested.TYPE,
+                    ResumeTailorRequested.class));
+        } catch (InvalidEventException e) {
+            log.warn("Could not associate malformed tailoring event with a variant");
+        }
         log.error("Dead-lettered {}-{}@{} key={} error={}", record.topic(), record.partition(), record.offset(),
                 record.key(), header(record, KafkaHeaders.EXCEPTION_MESSAGE, KafkaHeaders.DLT_EXCEPTION_MESSAGE));
     }

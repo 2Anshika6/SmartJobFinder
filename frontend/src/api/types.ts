@@ -100,6 +100,7 @@ export interface SkillView {
 }
 
 export interface JobDetail {
+  extractionStatus: 'PENDING' | 'MODEL' | 'TAXONOMY' | 'DEGRADED' | 'FAILED' | null
   summary: JobSummary
   employmentType?: EmploymentType | null
   minYoe?: number | null
@@ -129,6 +130,7 @@ export interface JobUrlPreview {
 }
 
 export interface UserProfile {
+  operator: boolean
   id: number
   name: string
   email: string
@@ -157,7 +159,7 @@ export interface ResumeMasterView {
   uploadedAt: string
 }
 
-export type ClaimGuardStatus = 'PENDING' | 'PASSED' | 'REJECTED'
+export type ClaimGuardStatus = 'PENDING' | 'PASSED' | 'REJECTED' | 'FAILED'
 
 export interface ResumeVariantView {
   id: number

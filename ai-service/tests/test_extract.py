@@ -39,7 +39,14 @@ def test_extract_without_an_api_key_falls_back_to_taxonomy_only(monkeypatch) -> 
     monkeypatch.setattr("app.extract.settings.anthropic_api_key", None)
     result = extract("We use Python and Docker.")
     assert result.llm_used is False
+    assert not result.degraded
     assert {s.skill for s in result.skills} == {"Python", "Docker"}
+
+
+def test_provider_outage_is_reported_as_degraded(monkeypatch) -> None:
+    monkeypatch.setattr("app.extract.settings.anthropic_api_key", "test-key")
+    monkeypatch.setattr("app.extract.llm_extract", lambda *args: None)
+    assert extract("We use Python.").degraded
 
 
 def test_extract_merges_llm_skills_only_when_the_quote_is_real(monkeypatch) -> None:

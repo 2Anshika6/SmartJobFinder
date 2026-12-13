@@ -89,6 +89,7 @@ def _propose_edits(master_text: str, jd_text: str, required: list[str], preferre
         user_content += f"\n\n{retry_note}"
     interaction = client.interactions.create(
         model=MODEL_NAME,
+        stream=False,
         system_instruction=_SYSTEM_PROMPT,
         input=user_content,
         response_format={
@@ -98,15 +99,32 @@ def _propose_edits(master_text: str, jd_text: str, required: list[str], preferre
         },
     )
     log_llm_usage(logger, "resume_tailor", getattr(interaction, "usage", None))
-    parsed = LlmTailorEdits.model_validate_json(interaction.output_text)
+    output = getattr(interaction, "output_text", None)
+    if not isinstance(output, str) or not output.strip():
+        raise RuntimeError("Tailoring provider returned no edits")
+    parsed = LlmTailorEdits.model_validate_json(output)
     return parsed.edits
 
 
-def _violations(edits: list[TailorEdit], allowed: set[str]) -> list[str]:
+def _violations(edits: list[TailorEdit], allowed: set[str], master_text: str) -> list[str]:
     claimed: set[str] = set()
+    originals: list[str] = []
+    invalid_source = False
     for edit in edits:
         claimed |= _claim_set(edit.revised)
-    return sorted(claimed - allowed)
+        claimed |= {skill.strip().lower() for skill in edit.keywords_added if skill.strip()}
+        if (
+            not edit.original.strip()
+            or "\n" in edit.original
+            or master_text.count(edit.original) != 1
+            or any(edit.original in prev or prev in edit.original for prev in originals)
+        ):
+            invalid_source = True
+        originals.append(edit.original)
+    violations = sorted(claimed - allowed)
+    if invalid_source:
+        violations.append("An edit does not identify a unique, non-overlapping source passage")
+    return violations
 
 
 def _apply_edits(docx_bytes: bytes, edits: list[TailorEdit]) -> bytes:
@@ -117,7 +135,7 @@ def _apply_edits(docx_bytes: bytes, edits: list[TailorEdit]) -> bytes:
         text = paragraph.text
         for edit in edits:
             if edit.original and edit.original in text:
-                text = text.replace(edit.original, edit.revised)
+                text = text.replace(edit.original, edit.revised, 1)
         if text != paragraph.text and paragraph.runs:
             paragraph.runs[0].text = text
             for run in paragraph.runs[1:]:
@@ -136,7 +154,7 @@ def tailor_resume(request: TailorRequest) -> TailorResult:
     allowed = _claim_set(master_text) | {s.lower() for s in request.approved_skills}
 
     edits = _propose_edits(master_text, request.jd_text, request.required_skills, request.preferred_skills)
-    violations = _violations(edits, allowed)
+    violations = _violations(edits, allowed, master_text)
 
     if violations:
         logger.warning("Claim guard violations on first pass: %s — retrying once", violations)
@@ -145,7 +163,7 @@ def tailor_resume(request: TailorRequest) -> TailorResult:
                       "beyond what the master resume or the approved skill list already supports.")
         edits = _propose_edits(master_text, request.jd_text, request.required_skills,
                                request.preferred_skills, retry_note=retry_note)
-        violations = _violations(edits, allowed)
+        violations = _violations(edits, allowed, master_text)
 
     if violations:
         return TailorResult(edits=edits, claim_guard_status="REJECTED", violations=violations)

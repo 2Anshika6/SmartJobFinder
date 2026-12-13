@@ -21,6 +21,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.Set;
 
 /**
@@ -40,10 +41,11 @@ public class ResumeService {
     private final S3Service s3;
     private final AiServiceClient aiServiceClient;
     private final ObjectMapper objectMapper;
+    private final PendingResumeUploads pending;
 
     @Transactional
     public ResumeMasterView upload(Long userId, MultipartFile file) {
-        UserProfile user = profiles.findById(userId)
+        UserProfile user = profiles.findLockedById(userId)
                 .orElseThrow(() -> new EntityNotFoundException("User profile " + userId + " not found"));
 
         String contentType = file.getContentType();
@@ -60,7 +62,9 @@ public class ResumeService {
         }
 
         String extension = contentType.contains("pdf") ? "pdf" : "docx";
-        String key = "master/%d/%s.%s".formatted(userId, sha256, extension);
+        String key = "master/%d/%s.%s".formatted(userId, UUID.randomUUID(), extension);
+        pending.reserve(key);
+        pending.lock(key);
         S3Service.Uploaded uploaded = s3.upload(key, bytes, contentType);
         String presignedUrl = s3.presignedGetUrl(uploaded.key(), uploaded.versionId());
 
@@ -80,6 +84,7 @@ public class ResumeService {
         List<String> names = parsed.skills().stream().map(ResumeParseResponse.SkillHit::skill).toList();
         List<String> categories = parsed.skills().stream().map(ResumeParseResponse.SkillHit::category).toList();
         profileService.seedFromParse(userId, names, categories);
+        pending.complete(key);
 
         return ResumeMasterView.from(master);
     }

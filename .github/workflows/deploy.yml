@@ -37,6 +37,8 @@ jobs:
         working-directory: ai-service
       - run: ruff check app/ tests/
         working-directory: ai-service
+      - run: mypy app
+        working-directory: ai-service
 
   test-frontend:
     runs-on: ubuntu-latest
@@ -47,6 +49,8 @@ jobs:
       - run: npm ci
         working-directory: frontend
       - run: npm run lint
+        working-directory: frontend
+      - run: npm test
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
@@ -106,5 +110,5 @@ jobs:
             cd ~/jobfit
             sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=${{ needs.build-and-push.outputs.image_tag }}/" infra/.env
             docker compose -f infra/docker-compose.prod.yml --env-file infra/.env pull
-            docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d
+            docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d --wait --wait-timeout 180
             docker image prune -f

@@ -75,6 +75,7 @@ class ExtractionResult(CamelModel):
     skills: list[SkillHit]
     responsibilities: list[str] = Field(default_factory=list)
     llm_used: bool
+    degraded: bool = False
     prompt_version: int = PROMPT_VERSION
 
 
@@ -88,6 +89,23 @@ def _requirement_for(jd_text: str, match_start: int) -> Requirement:
     # A "Required" heading between the preferred heading and the match overrides it back.
     between = jd_text[last_preferred.end():match_start]
     return "PREFERRED" if not _REQUIRED_HINT.search(between) else "REQUIRED"
+
+
+# Catches "5+ years", "5-7 years", "at least 5 years", "minimum of 5 years of experience". Takes the lowest
+# number mentioned when a range is given, since that's the actual bar a candidate must clear.
+_YOE_PATTERN = re.compile(
+    r"(?:minimum\s+of\s+|at\s+least\s+)?(\d{1,2})\s*(?:\+|-\s*\d{1,2})?\s*years?\s+(?:of\s+)?(?:relevant\s+)?experience",
+    re.IGNORECASE,
+)
+
+
+def deterministic_min_yoe(jd_text: str) -> int | None:
+    """Regex fallback for the one LLM-only field the scorer actually depends on numerically: without a real
+    experience-years figure, FitScorer.experienceScore() can't tell a 2-YoE candidate from a senior one, and
+    silently defaults to a perfect match. Catching the common phrasing here means that still works even with
+    no ANTHROPIC_API_KEY configured, instead of only ever being right when the paid LLM pass ran."""
+    match = _YOE_PATTERN.search(jd_text)
+    return int(match.group(1)) if match else None
 
 
 def deterministic_extract(jd_text: str) -> list[SkillHit]:
@@ -169,5 +187,9 @@ def extract(jd_text: str) -> ExtractionResult:
             else:
                 logger.warning("Dropping LLM skill %r: evidence_span not found verbatim in the JD", s.skill)
 
+    if min_yoe is None:
+        min_yoe = deterministic_min_yoe(jd_text)
+
     return ExtractionResult(min_yoe=min_yoe, max_yoe=max_yoe, skills=skills,
-                            responsibilities=responsibilities, llm_used=llm_result is not None)
+                            responsibilities=responsibilities, llm_used=llm_result is not None,
+                            degraded=bool(settings.anthropic_api_key) and llm_result is None)

@@ -10,4 +10,7 @@ public interface AtsScanRepository extends JpaRepository<AtsScan, Long> {
     List<AtsScan> findByJobIdAndUserIdOrderByScannedAtAsc(Long jobId, Long userId);
 
     Optional<AtsScan> findFirstByJobIdAndUserIdAndPhaseOrderByScannedAtDesc(Long jobId, Long userId, ScanPhase phase);
+
+    Optional<AtsScan> findFirstByJobIdAndUserIdAndPhaseAndMasterIdAndJdHashOrderByScannedAtDescIdDesc(
+            Long jobId, Long userId, ScanPhase phase, Long masterId, String jdHash);
 }

@@ -11,6 +11,12 @@ public final class ProfileTestSupport {
     private ProfileTestSupport() {
     }
 
+    public static Long operatorId(UserProfileRepository repo) {
+        UserProfile operator = create(repo, "Catalog Operator");
+        operator.setOperator(true);
+        return repo.saveAndFlush(operator).getId();
+    }
+
     public static UserProfile create(UserProfileRepository repo, String name) {
         return create(repo, name, name.toLowerCase(java.util.Locale.ROOT).replace(" ", ".")
                 + "+" + UUID.randomUUID() + "@example.com");

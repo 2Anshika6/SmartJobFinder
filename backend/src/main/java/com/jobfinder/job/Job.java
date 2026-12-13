@@ -62,6 +62,11 @@ public class Job {
     @Column(nullable = false, length = 64)
     private String jdHash;
 
+    private Instant jdExtractionRetryAt;
+
+    @Column(length = 16)
+    private String jdExtractionMode;
+
     private Short minYoe;
 
     private Short maxYoe;

@@ -4,15 +4,27 @@ import com.jobfinder.ratelimit.TokenBucketRateLimiter;
 import com.jobfinder.ratelimit.TokenBucketRateLimiter.Limit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import jakarta.annotation.PreDestroy;
+import org.apache.hc.client5.http.SystemDefaultDnsResolver;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.util.Timeout;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Locale;
@@ -51,16 +63,35 @@ public class PoliteHttpClient {
 
     private final PortalProperties properties;
     private final TokenBucketRateLimiter limiter;
-    private final HttpClient http;
+    private final CloseableHttpClient http;
     private final Map<String, RobotsRules> robotsCache = new ConcurrentHashMap<>();
 
     public PoliteHttpClient(PortalProperties properties, TokenBucketRateLimiter limiter) {
         this.properties = properties;
         this.limiter = limiter;
-        this.http = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(5))
-                .followRedirects(HttpClient.Redirect.NEVER)
+        var connections = PoolingHttpClientConnectionManagerBuilder.create()
+                .setDnsResolver(new SystemDefaultDnsResolver() {
+                    @Override
+                    public InetAddress[] resolve(String host) throws UnknownHostException {
+                        InetAddress[] addresses = super.resolve(host);
+                        checkPublicAddresses(host, addresses);
+                        return addresses;
+                    }
+                })
+                .setDefaultConnectionConfig(ConnectionConfig.custom()
+                        .setConnectTimeout(Timeout.ofSeconds(5))
+                        .setSocketTimeout(Timeout.ofSeconds(REQUEST_TIMEOUT.toSeconds())).build())
                 .build();
+        this.http = HttpClients.custom().setConnectionManager(connections)
+                .setDefaultRequestConfig(RequestConfig.custom()
+                        .setResponseTimeout(Timeout.ofSeconds(REQUEST_TIMEOUT.toSeconds()))
+                        .setConnectionRequestTimeout(Timeout.ofSeconds(5)).build())
+                .disableRedirectHandling().disableAutomaticRetries().disableCookieManagement().build();
+    }
+
+    @PreDestroy
+    void close() throws IOException {
+        http.close();
     }
 
     public Optional<Fetched> get(URI uri, Kind kind) {
@@ -74,15 +105,19 @@ public class PoliteHttpClient {
                     log.info("robots.txt disallows {}", current);
                     return Optional.empty();
                 }
-                HttpResponse<InputStream> response = send(HttpRequest.newBuilder(current).GET(), current, kind);
-                int status = response.statusCode();
-                Optional<String> location = response.headers().firstValue("location");
-                if (status >= 300 && status < 400 && location.isPresent()) {
-                    response.body().close();
-                    current = current.resolve(location.get().strip());
-                    continue;
+                URI target = current;
+                Redirectable result = send(new HttpGet(target), target, kind, response -> {
+                    Header location = response.getFirstHeader("Location");
+                    int status = response.getCode();
+                    if (status >= 300 && status < 400 && location != null) {
+                        return new Redirectable(target.resolve(location.getValue().strip()), null);
+                    }
+                    return new Redirectable(null, readBody(response, target, kind));
+                });
+                if (result.redirect() == null) {
+                    return Optional.of(result.fetched());
                 }
-                return Optional.of(readBody(response, current, kind));
+                current = result.redirect();
             }
             log.debug("Too many redirects from {}", uri);
             return Optional.empty();
@@ -104,11 +139,9 @@ public class PoliteHttpClient {
             if (!isSafeTarget(uri)) {
                 return Optional.empty();
             }
-            HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
-            HttpResponse<InputStream> response = send(builder, uri, kind);
-            return Optional.of(readBody(response, uri, kind));
+            HttpPost request = new HttpPost(uri);
+            request.setEntity(new StringEntity(jsonBody, ContentType.APPLICATION_JSON));
+            return Optional.of(send(request, uri, kind, response -> readBody(response, uri, kind)));
         } catch (IOException | IllegalArgumentException e) {
             log.debug("POST failed for {}: {}", uri, e.toString());
             return Optional.empty();
@@ -118,23 +151,30 @@ public class PoliteHttpClient {
         }
     }
 
-    private Fetched readBody(HttpResponse<InputStream> response, URI uri, Kind kind) throws IOException {
+    private record Redirectable(URI redirect, Fetched fetched) {}
+
+    private Fetched readBody(ClassicHttpResponse response, URI uri, Kind kind) throws IOException {
         int limit = kind == Kind.VENDOR_API ? MAX_API_BYTES : MAX_SITE_BYTES;
-        try (InputStream body = response.body()) {
-            return new Fetched(response.statusCode(), uri, new String(body.readNBytes(limit), StandardCharsets.UTF_8));
+        return new Fetched(response.getCode(), uri, readBounded(response, limit));
+    }
+
+    private String readBounded(ClassicHttpResponse response, int limit) throws IOException {
+        if (response.getEntity() == null) return "";
+        try (InputStream body = response.getEntity().getContent()) {
+            byte[] bytes = body.readNBytes(limit + 1);
+            if (bytes.length > limit) throw new IOException("Response exceeded size limit");
+            return new String(bytes, StandardCharsets.UTF_8);
         }
     }
 
-    private HttpResponse<InputStream> send(HttpRequest.Builder builder, URI uri, Kind kind)
+    private <T> T send(HttpUriRequestBase request, URI uri, Kind kind,
+                       org.apache.hc.core5.http.io.HttpClientResponseHandler<T> handler)
             throws IOException, InterruptedException {
         throttle(uri.getHost(), kind == Kind.VENDOR_API
                 ? properties.apiRequestsPerSecond() : properties.siteRequestsPerSecond());
-        HttpRequest request = builder
-                .timeout(REQUEST_TIMEOUT)
-                .header("User-Agent", properties.userAgent())
-                .header("Accept", kind == Kind.VENDOR_API ? "application/json" : "text/html,application/xhtml+xml")
-                .build();
-        return http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        request.setHeader("User-Agent", properties.userAgent());
+        request.setHeader("Accept", kind == Kind.VENDOR_API ? "application/json" : "text/html,application/xhtml+xml");
+        return http.execute(request, handler);
     }
 
     private void throttle(String host, double perSecond) throws IOException, InterruptedException {
@@ -170,44 +210,39 @@ public class PoliteHttpClient {
     private RobotsRules fetchRobots(String origin) throws InterruptedException {
         try {
             URI robotsUri = URI.create(origin + "/robots.txt");
-            HttpResponse<InputStream> response = send(HttpRequest.newBuilder(robotsUri).GET(), robotsUri, Kind.COMPANY_SITE);
-            try (InputStream body = response.body()) {
-                if (response.statusCode() == 200) {
-                    String text = new String(body.readNBytes(512 * 1024), StandardCharsets.UTF_8);
-                    return RobotsRules.parse(text, "JobFit");
-                }
-            }
+            return send(new HttpGet(robotsUri), robotsUri, Kind.COMPANY_SITE, response ->
+                    response.getCode() == 200 ? RobotsRules.parse(readBounded(response, 512 * 1024), "JobFit")
+                            : RobotsRules.ALLOW_ALL);
         } catch (IOException e) {
             log.debug("No robots.txt at {}: {}", origin, e.toString());
         }
         return RobotsRules.ALLOW_ALL;
     }
 
-    /**
-     * Resolves the host and refuses internal addresses. The JDK client resolves again when connecting, so a
-     * DNS-rebinding attacker could still race this check; acceptable for a single-user tool that only fetches
-     * hostnames derived from its own company list.
-     */
     private boolean isSafeTarget(URI uri) {
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        if (!(scheme.equals("https") || scheme.equals("http")) || uri.getHost() == null) {
-            return false;
-        }
-        if (properties.allowPrivateAddresses()) {
-            return true;
-        }
+        if (!(scheme.equals("https") || scheme.equals("http")) || uri.getHost() == null
+                || uri.getRawUserInfo() != null) return false;
         try {
-            for (InetAddress address : InetAddress.getAllByName(uri.getHost())) {
-                if (address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress()
-                        || address.isAnyLocalAddress() || address.isMulticastAddress()
-                        || isIpv6UniqueLocal(address)) {
-                    log.warn("Refusing {}: resolves to non-public address {}", uri.getHost(), address.getHostAddress());
-                    return false;
-                }
-            }
+            // Validate literal addresses as well as hostnames. The connection resolver repeats validation
+            // against the exact addresses returned to the socket connector.
+            checkPublicAddresses(uri.getHost(), InetAddress.getAllByName(uri.getHost()));
             return true;
         } catch (UnknownHostException e) {
             return false;
+        }
+    }
+
+    private void checkPublicAddresses(String host, InetAddress[] addresses) throws UnknownHostException {
+        if (properties.allowPrivateAddresses()) return;
+        for (InetAddress address : addresses) {
+            byte[] bytes = address.getAddress();
+            boolean sharedIpv4 = bytes.length == 4 && (bytes[0] & 255) == 100 && (bytes[1] & 192) == 64;
+            if (address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress()
+                    || address.isAnyLocalAddress() || address.isMulticastAddress()
+                    || sharedIpv4 || isIpv6UniqueLocal(address)) {
+                throw new UnknownHostException("Non-public address for " + host);
+            }
         }
     }
 

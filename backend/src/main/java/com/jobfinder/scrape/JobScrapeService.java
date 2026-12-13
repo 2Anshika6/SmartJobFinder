@@ -4,24 +4,26 @@ import com.jobfinder.company.CareerSource;
 import com.jobfinder.company.CareerSourceRepository;
 import com.jobfinder.company.ReviewStatus;
 import com.jobfinder.company.ScrapeStrategy;
+import com.jobfinder.config.CacheConfig;
 import com.jobfinder.events.Topics;
 import com.jobfinder.job.pipeline.JobDiscovered;
 import com.jobfinder.outbox.OutboxWriter;
 import com.jobfinder.pipeline.PipelineRun;
 import com.jobfinder.pipeline.PipelineRunRepository;
+import com.jobfinder.pipeline.PipelineRunRecovery;
 import com.jobfinder.pipeline.PipelineRunStatus;
-import com.jobfinder.events.Topics;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.cache.CacheManager;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,7 +43,6 @@ public class JobScrapeService {
 
     public static final String RUN_KIND = "SCRAPE";
     static final String LOCK_KEY = "lock:job-scrape";
-    private static final Duration LOCK_TTL = Duration.ofHours(2);
 
     private static final RedisScript<Long> RELEASE = RedisScript.of(
             "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end",
@@ -61,11 +62,15 @@ public class JobScrapeService {
     private final OutboxWriter outbox;
     private final TaskExecutor executor;
     private final CircuitBreakerRegistry circuitBreakers;
+    private final JdbcClient jdbc;
+    private final CacheManager cacheManager;
+    private final PipelineRunRecovery recovery;
 
     public JobScrapeService(List<JobSourceAdapter> adapterList, CareerSourceRepository sources,
                             PipelineRunRepository runs, TransactionTemplate tx, StringRedisTemplate redis,
                             OutboxWriter outbox, @Qualifier("applicationTaskExecutor") TaskExecutor executor,
-                            CircuitBreakerRegistry circuitBreakers) {
+                            CircuitBreakerRegistry circuitBreakers, JdbcClient jdbc, CacheManager cacheManager,
+                            PipelineRunRecovery recovery) {
         this.adapters = adapterList.stream().collect(Collectors.toMap(JobSourceAdapter::vendor, Function.identity()));
         this.sources = sources;
         this.runs = runs;
@@ -74,11 +79,14 @@ public class JobScrapeService {
         this.outbox = outbox;
         this.executor = executor;
         this.circuitBreakers = circuitBreakers;
+        this.jdbc = jdbc;
+        this.cacheManager = cacheManager;
+        this.recovery = recovery;
     }
 
     public long start() {
         String lockToken = UUID.randomUUID().toString();
-        if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(LOCK_KEY, lockToken, LOCK_TTL))) {
+        if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(LOCK_KEY, lockToken, PipelineRunRecovery.LEASE_TTL))) {
             throw new AlreadyRunningException();
         }
         PipelineRun run;
@@ -91,27 +99,37 @@ public class JobScrapeService {
             throw e;
         }
         long runId = run.getId();
-        executor.execute(() -> {
-            try {
-                scrapeAll(runId);
-            } finally {
-                release(lockToken);
-            }
-        });
+        try {
+            executor.execute(() -> {
+                try {
+                    scrapeAll(runId, lockToken);
+                } finally {
+                    release(lockToken);
+                }
+            });
+        } catch (RuntimeException e) {
+            release(lockToken);
+            finish(run, PipelineRunStatus.FAILED, "Scrape worker could not be started");
+            throw e;
+        }
         return runId;
     }
 
     /** Synchronous body of a run. Package-visible for tests. */
     void scrapeAll(long runId) {
+        scrapeAll(runId, null);
+    }
+
+    private void scrapeAll(long runId, String lockToken) {
         MDC.put(Topics.MDC_RUN_ID, String.valueOf(runId));
         try {
-            doScrapeAll(runId);
+            doScrapeAll(runId, lockToken);
         } finally {
             MDC.remove(Topics.MDC_RUN_ID);
         }
     }
 
-    private void doScrapeAll(long runId) {
+    private void doScrapeAll(long runId, String lockToken) {
         PipelineRun run = runs.findById(runId).orElseThrow();
         Map<String, Object> stats = new LinkedHashMap<>();
         int processed = 0, ok = 0, failed = 0, skippedNoAdapter = 0, jobsFound = 0;
@@ -121,6 +139,7 @@ public class JobScrapeService {
             stats.put("sources", approved.size());
 
             for (CareerSource source : approved) {
+                recovery.heartbeat(run, LOCK_KEY, lockToken);
                 JobSourceAdapter adapter = adapters.get(source.getAtsVendor());
                 if (adapter == null) {
                     skippedNoAdapter++;
@@ -131,9 +150,9 @@ public class JobScrapeService {
                     // One circuit breaker per vendor (not per source): if Greenhouse itself is down, every
                     // Greenhouse-backed company in this run should fail fast instead of each waiting out its own
                     // timeout — a vendor outage is shared, not company-specific.
-                    List<RawJob> found = circuitBreakers.circuitBreaker(source.getAtsVendor().name())
-                            .executeSupplier(() -> adapter.fetch(source));
-                    int stored = store(source, found);
+                    var snapshot = circuitBreakers.circuitBreaker(source.getAtsVendor().name())
+                            .executeSupplier(() -> adapter.fetchSnapshot(source));
+                    int stored = store(source, snapshot.jobs(), runId, snapshot.complete());
                     jobsFound += stored;
                     ok++;
                     log.info("Scrape: {} ({}) -> {} postings", source.getCompany().getName(),
@@ -157,24 +176,46 @@ public class JobScrapeService {
         }
     }
 
-    private int store(CareerSource source, List<RawJob> found) {
+    private int store(CareerSource source, List<RawJob> found, long runId, boolean completeBoard) {
         // A posting with no title or no description text isn't publishable — JobDiscovered requires both, and
         // fabricating placeholder text would be worse than skipping it.
-        List<RawJob> usable = found.stream()
+        List<JobDiscovered> usable = found.stream()
                 .filter(j -> j.title() != null && !j.title().isBlank() && j.jdRaw() != null && !j.jdRaw().isBlank())
+                .map(j -> new JobDiscovered(source.getCompany().getId(), j.externalId(), j.title(), j.location(),
+                        j.remoteType(), j.employmentType(), j.postedAt(), j.applyUrl(), j.jdRaw(),
+                        source.getId(), runId))
                 .toList();
         Integer stored = tx.execute(status -> {
-            for (RawJob job : usable) {
+            int updated = jdbc.sql("""
+                    UPDATE career_source SET last_snapshot_run_id = :runId
+                    WHERE id = :sourceId AND coalesce(last_snapshot_run_id, 0) < :runId
+                    """).param("runId", runId).param("sourceId", source.getId()).update();
+            if (updated == 0) return 0;
+            if (completeBoard && usable.size() == found.size()) {
+                List<String> keys = usable.stream().map(JobDiscovered::postingKey).distinct().toList();
+                if (keys.isEmpty()) {
+                    jdbc.sql("UPDATE job SET is_open = false WHERE career_source_id = :sourceId AND is_open")
+                            .param("sourceId", source.getId()).update();
+                } else {
+                    jdbc.sql("""
+                            UPDATE job SET is_open = false
+                            WHERE career_source_id = :sourceId AND is_open AND posting_key NOT IN (:keys)
+                            """).param("sourceId", source.getId()).param("keys", keys).update();
+                }
+            }
+            for (JobDiscovered job : usable) {
                 outbox.enqueue(Topics.JOBS_DISCOVERED, String.valueOf(source.getCompany().getId()), "company",
-                        String.valueOf(source.getCompany().getId()), JobDiscovered.TYPE,
-                        new JobDiscovered(source.getCompany().getId(), job.externalId(), job.title(), job.location(),
-                                job.remoteType(), job.employmentType(), job.postedAt(), job.applyUrl(), job.jdRaw()));
+                        String.valueOf(source.getCompany().getId()), JobDiscovered.TYPE, job);
             }
             CareerSource managed = sources.getReferenceById(source.getId());
             managed.setLastOkAt(Instant.now());
             managed.setConsecutiveFailures(0);
             return usable.size();
         });
+        if (completeBoard) {
+            var cache = cacheManager.getCache(CacheConfig.JOBS_OPEN);
+            if (cache != null) cache.clear();
+        }
         return stored == null ? 0 : stored;
     }
 

@@ -12,8 +12,10 @@ import {
 } from '../api/hooks'
 import { Badge, Button, Card, ErrorNote, Spinner } from '../components/ui'
 import type { ImportResult, ReviewStatus } from '../api/types'
+import { useAuth } from '../context/auth'
 
 export function CompaniesPage() {
+  const canManageCatalog = useAuth().profile?.operator
   const companies = useCompanies()
   const coverage = useCoverage()
   const resolve = useResolvePortals()
@@ -29,22 +31,22 @@ export function CompaniesPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">Companies &amp; career sources</h1>
-        <div className="flex gap-2">
+        {canManageCatalog && <div className="flex gap-2">
           <Button variant="secondary" onClick={() => resolve.mutate(false)} disabled={resolve.isPending}>
             {resolve.isPending ? <Spinner /> : 'Resolve portals'}
           </Button>
           <Button variant="secondary" onClick={() => scrape.mutate()} disabled={scrape.isPending}>
             {scrape.isPending ? <Spinner /> : 'Scrape approved sources'}
           </Button>
-        </div>
+        </div>}
       </div>
       {(resolve.isError || scrape.isError) && (
         <ErrorNote message={(resolve.error ?? scrape.error)?.message ?? 'Failed to start'} />
       )}
 
-      <TrackerImportSection highlight={noCompaniesYet} />
+      {canManageCatalog && <TrackerImportSection highlight={noCompaniesYet} />}
 
-      {noCompaniesYet && (
+      {canManageCatalog && noCompaniesYet && (
         <Card className="border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/40">
           <p className="text-sm text-amber-800 dark:text-amber-300">
             No companies yet. Import your tracker above, then <strong>Resolve portals</strong>, approve the
@@ -94,7 +96,7 @@ export function CompaniesPage() {
               </div>
               <div className="flex items-center gap-2">
                 {s.confidence && <Badge tone={s.confidence}>{s.confidence}</Badge>}
-                {statusFilter === 'PENDING' && (
+                {canManageCatalog && statusFilter === 'PENDING' && (
                   <>
                     <Button variant="secondary" onClick={() => approve.mutate({ id: s.id })}>
                       Approve

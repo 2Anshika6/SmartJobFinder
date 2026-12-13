@@ -39,7 +39,13 @@ export const useRegister = () =>
 
 export const useLogin = () =>
   useMutation({
-    mutationFn: (body: { email: string; password: string }) => api.post<AuthResponse>('/auth/login', body),
+    mutationFn: (body: { email: string; password: string }) =>
+      api.post<AuthResponse>('/auth/login', body),
+  })
+
+export const useGoogleSignIn = () =>
+  useMutation({
+    mutationFn: (idToken: string) => api.post<AuthResponse>('/auth/google', { idToken }),
   })
 
 // --- companies -------------------------------------------------------------------------------------------
@@ -143,6 +149,7 @@ export const useJob = (id: number | undefined) =>
   useQuery({
     queryKey: ['job', id],
     queryFn: () => api.get<JobDetail>(`/jobs/${id}`),
+    refetchInterval: (query) => query.state.data?.extractionStatus === 'PENDING' ? 3000 : false,
     enabled: id !== undefined,
   })
 
@@ -276,8 +283,12 @@ export const useVariant = (variantId: number | undefined, opts: { poll?: boolean
     queryKey: ['variant', variantId],
     queryFn: () => api.get<ResumeVariantView>(`/resume/variants/${variantId}`),
     enabled: variantId !== undefined,
-    refetchInterval: opts.poll ? 3000 : false,
+    refetchInterval: (query) => opts.poll && (!query.state.data || query.state.data.claimGuardStatus === 'PENDING')
+      ? 3000 : false,
   })
+
+export const useDownloadVariant = (variantId: number | undefined) =>
+  useMutation({ mutationFn: () => api.get<{ url: string }>(`/resume/variants/${variantId}/download`) })
 
 // --- applications ----------------------------------------------------------------------------------------
 

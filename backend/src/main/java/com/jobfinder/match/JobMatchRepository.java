@@ -9,5 +9,5 @@ public interface JobMatchRepository extends JpaRepository<JobMatch, Long> {
 
     Optional<JobMatch> findByJobIdAndUserIdAndScorerVersion(Long jobId, Long userId, String scorerVersion);
 
-    List<JobMatch> findByUserIdOrderByFitScoreDesc(Long userId);
+    List<JobMatch> findByUserIdAndScorerVersionAndJobOpenTrueOrderByFitScoreDesc(Long userId, String scorerVersion);
 }

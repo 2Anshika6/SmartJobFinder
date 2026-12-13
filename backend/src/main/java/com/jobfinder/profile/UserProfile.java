@@ -42,6 +42,13 @@ public class UserProfile {
     @Column(length = 200)
     private String passwordHash;
 
+    /** Set at registration for password accounts and by Google for Google accounts — there's no
+     *  unverified state to resolve, this just records when the account was created. */
+    private Instant emailVerifiedAt;
+
+    @Column(name = "is_operator", nullable = false)
+    private boolean operator;
+
     @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(nullable = false)
     private List<String> targetRoles = new ArrayList<>();

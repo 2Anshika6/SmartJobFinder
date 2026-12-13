@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useCompanies, useCreateJob, useFetchJobUrlPreview, useJobs, useMatches } from '../api/hooks'
+import { useAuth } from '../context/auth'
 import { Badge, Button, Card, ErrorNote, Spinner } from '../components/ui'
 import type { MatchView } from '../api/types'
 
 export function JobsPage() {
+  const canManageCatalog = useAuth().profile?.operator
   const [roleFilter, setRoleFilter] = useState(true)
   const jobs = useJobs({ roleFilter })
   const matches = useMatches()
@@ -30,13 +32,13 @@ export function JobsPage() {
             <input type="checkbox" checked={roleFilter} onChange={(e) => setRoleFilter(e.target.checked)} />
             Engineering roles only
           </label>
-          <Button variant="secondary" onClick={() => setShowAddJob((v) => !v)}>
+          {canManageCatalog && <Button variant="secondary" onClick={() => setShowAddJob((v) => !v)}>
             {showAddJob ? 'Cancel' : 'Add a job from a link'}
-          </Button>
+          </Button>}
         </div>
       </div>
 
-      {showAddJob && <AddJobFromUrl onDone={() => setShowAddJob(false)} />}
+      {canManageCatalog && showAddJob && <AddJobFromUrl onDone={() => setShowAddJob(false)} />}
 
       {jobs.isLoading && <Spinner />}
 

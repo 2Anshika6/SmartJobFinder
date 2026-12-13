@@ -14,9 +14,12 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -36,6 +39,7 @@ public class JdExtractionService {
     /** Must match {@code PROMPT_VERSION} in ai-service/app/extract.py: bumping either invalidates the cache. */
     static final int PROMPT_VERSION = 1;
     private static final Duration CACHE_TTL = Duration.ofDays(30);
+    private static final Duration DEGRADED_CACHE_TTL = Duration.ofMinutes(5);
 
     private final JobRepository jobRepository;
     private final JobTechRepository jobTechRepository;
@@ -43,11 +47,15 @@ public class JdExtractionService {
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
     private final OutboxWriter outbox;
+    private final JdbcClient jdbc;
 
     @Transactional
     public void extract(JobNormalized event) {
-        Job job = jobRepository.findById(event.jobId())
+        Job job = jobRepository.findLockedById(event.jobId())
                 .orElseThrow(() -> new InvalidEventException("Unknown job " + event.jobId()));
+        if (!job.getJdHash().equals(event.jdHash())) {
+            return;
+        }
 
         String cacheKey = cacheKey(event.jdHash());
         ExtractionResponse response = readCache(cacheKey).orElseGet(() -> {
@@ -57,6 +65,8 @@ public class JdExtractionService {
         });
 
         int kept = persistSkills(job, response);
+        job.setJdExtractionMode(response.degraded() ? "DEGRADED" : response.llmUsed() ? "MODEL" : "TAXONOMY");
+        job.setJdExtractionRetryAt(response.degraded() ? Instant.now().plus(Duration.ofMinutes(15)) : null);
         job.setMinYoe(response.minYoe());
         job.setMaxYoe(response.maxYoe());
         job.setResponsibilities(response.responsibilities() == null ? List.of() : response.responsibilities());
@@ -64,6 +74,30 @@ public class JdExtractionService {
         outbox.enqueue(Topics.JD_EXTRACTED, String.valueOf(job.getId()), "job", String.valueOf(job.getId()),
                 JdExtracted.TYPE,
                 new JdExtracted(job.getId(), job.getCompany().getId(), event.jdHash(), kept));
+    }
+
+    @Scheduled(fixedDelayString = "${jobfit.extraction.retry-sweep-ms:60000}")
+    @Transactional
+    public void retryDegradedExtractions() {
+        var ready = jdbc.sql("""
+                WITH due AS (
+                    SELECT id FROM job WHERE is_open AND jd_extraction_retry_at <= now()
+                    ORDER BY jd_extraction_retry_at LIMIT 50 FOR UPDATE SKIP LOCKED
+                )
+                UPDATE job SET jd_extraction_retry_at = now() + interval '30 minutes'
+                FROM due WHERE job.id = due.id RETURNING job.id, company_id, jd_hash
+                """).query((rs, row) -> new JobNormalized(rs.getLong(1), rs.getLong(2), rs.getString(3))).list();
+        for (JobNormalized job : ready) {
+            String key = Long.toString(job.jobId());
+            outbox.enqueue(Topics.JOBS_NORMALIZED, key, "job", key, JobNormalized.TYPE, job);
+        }
+    }
+
+    @Transactional
+    public void markFailed(JobNormalized event) {
+        jobRepository.findLockedById(event.jobId())
+                .filter(job -> event.jdHash().equals(job.getJdHash()) && "PENDING".equals(job.getJdExtractionMode()))
+                .ifPresent(job -> job.setJdExtractionMode("FAILED"));
     }
 
     private int persistSkills(Job job, ExtractionResponse response) {
@@ -95,7 +129,7 @@ public class JdExtractionService {
     }
 
     private String cacheKey(String jdHash) {
-        return "jd:extract:" + jdHash + ":" + PROMPT_VERSION;
+        return "jd:extract:v2:" + jdHash + ":" + PROMPT_VERSION;
     }
 
     private Optional<ExtractionResponse> readCache(String key) {
@@ -113,7 +147,8 @@ public class JdExtractionService {
 
     private void writeCache(String key, ExtractionResponse response) {
         try {
-            redis.opsForValue().set(key, objectMapper.writeValueAsString(response), CACHE_TTL);
+            redis.opsForValue().set(key, objectMapper.writeValueAsString(response),
+                    response.degraded() ? DEGRADED_CACHE_TTL : CACHE_TTL);
         } catch (JsonProcessingException e) {
             log.warn("Could not cache extraction result for {}: {}", key, e.toString());
         }

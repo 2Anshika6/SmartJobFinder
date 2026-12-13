@@ -9,7 +9,8 @@ import com.jobfinder.job.JobDtos.JobSummary;
 import com.jobfinder.job.JobDtos.SkillView;
 import com.jobfinder.job.pipeline.JobNormalized;
 import com.jobfinder.config.CacheConfig;
-import com.jobfinder.extract.JdExtractionService;
+import com.jobfinder.events.Topics;
+import com.jobfinder.outbox.OutboxWriter;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
@@ -38,7 +39,7 @@ public class JobService {
     private final JobTechRepository jobTechRepository;
     private final CompanyRepository companyRepository;
     private final JdbcClient jdbc;
-    private final JdExtractionService jdExtractionService;
+    private final OutboxWriter outbox;
 
     @Cacheable(CacheConfig.JOBS_OPEN)
     public List<JobSummary> listOpen() {
@@ -51,7 +52,10 @@ public class JobService {
      * (extraction hasn't run) is never excluded by the experience filter - absence of data isn't a disqualifier.
      */
     public List<JobSummary> listFiltered(boolean roleFilter, Integer userYoe) {
-        Short maxAcceptableYoe = userYoe == null ? null : (short) Math.min(userYoe + 1, Short.MAX_VALUE);
+        if (userYoe != null && userYoe < 0) {
+            throw new IllegalArgumentException("Experience must be non-negative");
+        }
+        Short maxAcceptableYoe = userYoe == null ? null : (short) Math.min((long) userYoe + 1, Short.MAX_VALUE);
         return jdbc.sql("""
                         SELECT j.id, j.company_id, c.name AS company_name, j.title, j.location, j.remote_type,
                                j.apply_url, j.posted_at, j.last_seen_at
@@ -92,7 +96,7 @@ public class JobService {
                 .orElseThrow(() -> new EntityNotFoundException("Company " + request.companyId() + " not found"));
         String jdHash = JdHasher.hash(request.jdRaw());
 
-        Optional<Job> existing = jobRepository.findByCompanyIdAndJdHash(company.getId(), jdHash);
+        Optional<Job> existing = jobRepository.findManualByCompanyIdAndJdHash(company.getId(), jdHash);
         if (existing.isPresent()) {
             return new CreateJobResult(toDetail(existing.get()), false);
         }
@@ -106,20 +110,14 @@ public class JobService {
         job.setApplyUrl(request.applyUrl());
         job.setJdRaw(request.jdRaw());
         job.setJdHash(jdHash);
+        job.setJdExtractionMode("PENDING");
         job.setMinYoe(request.minYoe());
         job.setMaxYoe(request.maxYoe());
-        return new CreateJobResult(toDetail(jobRepository.saveAndFlush(job)), true);
-    }
-
-    /** A manually-added job skips the scrape pipeline entirely, so nothing would ever call the ai-service for
-     *  it otherwise. Deliberately its own transaction (called after createManual's has already committed, from
-     *  JobController): extract() makes a blocking HTTP call, and there's no reason to hold createManual's
-     *  transaction open for it. */
-    @Transactional
-    public void extractSkillsFor(Long jobId) {
-        Job job = jobRepository.findById(jobId)
-                .orElseThrow(() -> new EntityNotFoundException("Job " + jobId + " not found"));
-        jdExtractionService.extract(new JobNormalized(job.getId(), job.getCompany().getId(), job.getJdHash()));
+        Job saved = jobRepository.saveAndFlush(job);
+        String key = saved.getId().toString();
+        outbox.enqueue(Topics.JOBS_NORMALIZED, key, "job", key, JobNormalized.TYPE,
+                new JobNormalized(saved.getId(), company.getId(), jdHash));
+        return new CreateJobResult(toDetail(saved), true);
     }
 
     private JobDetail toDetail(Job job) {
@@ -127,6 +125,6 @@ public class JobService {
                 .map(SkillView::from)
                 .toList();
         return new JobDetail(JobSummary.from(job), job.getEmploymentType(), job.getMinYoe(), job.getMaxYoe(),
-                job.getJdRaw(), job.isOpen(), skills);
+                job.getJdRaw(), job.isOpen(), skills, job.getJdExtractionMode());
     }
 }

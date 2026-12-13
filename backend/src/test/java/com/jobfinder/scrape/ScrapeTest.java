@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -40,13 +41,20 @@ import static org.awaitility.Awaitility.await;
  * postings reach the {@code job} table through the full outbox -> Kafka -> normalizer pipeline, and one vendor
  * failing doesn't stop the others in the same run.
  */
-@SpringBootTest
+@SpringBootTest(properties = {
+        "spring.kafka.listener.auto-startup=true",
+        // Other test classes leave approved boards in the shared database after their fake servers stop.
+        // CircuitBreakerTest verifies production thresholds separately.
+        "resilience4j.circuitbreaker.configs.default.minimum-number-of-calls=1000",
+        "resilience4j.circuitbreaker.configs.default.sliding-window-size=1000"
+})
 @Import(TestcontainersConfiguration.class)
 class ScrapeTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(60);
     static final HttpServer SERVER;
     static final AtomicInteger WORKDAY_PAGE_CALLS = new AtomicInteger();
+    static final AtomicReference<String> BOARD = new AtomicReference<>();
 
     static {
         try {
@@ -125,6 +133,36 @@ class ScrapeTest {
         assertThat(((Number) run.getStatsJson().get("jobsFound")).intValue()).isGreaterThanOrEqualTo(5);
     }
 
+    @Test
+    void completeSnapshotsKeepPostingIdentityAndCloseMissingJobs() {
+        Company company = approvedSource("Identity Test " + UUID.randomUUID(), AtsVendor.GREENHOUSE, base() + "/identity");
+        BOARD.set("""
+                {"jobs":[{"id":"first","title":"First Engineer","content":"Same JD"},
+                         {"id":"second","title":"Second Engineer","content":"Same JD"}]}
+                """);
+        runSynchronously();
+        await().atMost(TIMEOUT).untilAsserted(() -> assertThat(postingIds(company.getId())).hasSize(2));
+        long first = jdbc.sql("SELECT id FROM job WHERE company_id = ? AND external_id = 'first'")
+                .param(company.getId()).query(Long.class).single();
+        BOARD.set("""
+                {"jobs":[{"id":"first","title":"Updated Engineer","content":"Revised JD"}]}
+                """);
+        runSynchronously();
+        await().atMost(TIMEOUT).untilAsserted(() -> {
+            assertThat(postingIds(company.getId())).containsExactly(first);
+            assertThat(jdbc.sql("SELECT jd_raw FROM job WHERE id = ?").param(first).query(String.class).single())
+                    .isEqualTo("Revised JD");
+        });
+        BOARD.set("{}");
+        runSynchronously();
+        assertThat(postingIds(company.getId())).containsExactly(first);
+    }
+
+    private List<Long> postingIds(long companyId) {
+        return jdbc.sql("SELECT id FROM job WHERE company_id = ? AND is_open ORDER BY id")
+                .param(companyId).query(Long.class).list();
+    }
+
     // --- helpers -------------------------------------------------------------------------------------------
 
     private long runSynchronously() {
@@ -172,6 +210,7 @@ class ScrapeTest {
         String path = ex.getRequestURI().getPath();
         String method = ex.getRequestMethod();
         switch (path) {
+            case "/identity" -> respond(ex, 200, BOARD.get());
             case "/gh/v1/boards/ghtest/jobs" -> respond(ex, 200, """
                     {"jobs": [{"id": "gh-1", "title": "Backend Engineer", "location": {"name": "Remote"},
                                "absolute_url": "https://boards.greenhouse.io/ghtest/jobs/1",

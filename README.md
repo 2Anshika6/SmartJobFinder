@@ -2,7 +2,8 @@
 
 A job intelligence engine. It reads a tracker of target companies, collects their engineering openings, extracts
 the skills each job description requires, and scores your resume against them, with an ATS check before and after
-tailoring. It never invents skills. The full design is in [docs/PLAN.md](docs/PLAN.md).
+tailoring. The architecture and review are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The original design
+is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Repository layout
 
@@ -24,7 +25,7 @@ JDK 21, Maven 3.9+, Python 3.11+, Node 20.19+, Docker Desktop.
 ### 1. Infrastructure
 
 ```bash
-cp infra/.env.example infra/.env        # then set DB_PASSWORD and REDIS_PASSWORD
+cp infra/.env.example infra/.env        # set DB_PASSWORD, REDIS_PASSWORD and JWT_SECRET
 cd infra
 docker compose up -d                    # postgres + kafka + redis
 docker compose --profile tools up -d    # + Kafka UI on http://localhost:8081
@@ -33,6 +34,14 @@ docker compose --profile s3 up -d       # + LocalStack S3 on :4566
 
 All ports bind to `127.0.0.1`. `infra/.env` is gitignored, and the backend and AI service both read it, so each
 credential is set in exactly one place. Real environment variables take precedence over it.
+
+Use `openssl rand -base64 48` to generate the JWT signing secret. For host-run apps using LocalStack, set
+`S3_ENDPOINT=http://localhost:4566` in `infra/.env`. Shared catalog changes require an operator account. See
+[the deployment runbook](docs/DEPLOY.md#7-first-deploy) for provisioning instructions.
+
+Register or sign in at the frontend — password accounts get a token immediately, no email step. Set
+`GOOGLE_CLIENT_ID` (backend) and `VITE_GOOGLE_CLIENT_ID` (frontend) to also enable "Sign in with Google";
+see `infra/.env.example` for how to create the OAuth client.
 
 ### 2. Backend (port 8080)
 
@@ -60,6 +69,7 @@ cd frontend
 npm install
 npm run dev              # /api is proxied to the backend on :8080
 npm run build
+npm test
 ```
 
 ## API

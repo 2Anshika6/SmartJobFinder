@@ -8,6 +8,7 @@ import {
   useScanVariant,
   useRequestTailoring,
   useVariant,
+  useDownloadVariant,
   useApplications,
   useUpsertApplication,
 } from '../api/hooks'
@@ -28,10 +29,13 @@ export function JobDetailPage() {
   if (job.isError || !job.data) return <ErrorNote message="Job not found." />
 
   const { summary, skills, jdRaw } = job.data
+  const extractionStatus = job.data.extractionStatus
   const evidenceSpans = skills.map((s) => s.evidenceSpan).filter((s): s is string => !!s)
 
   return (
     <div className="grid gap-4 lg:grid-cols-3">
+      {extractionStatus === 'PENDING' && <p className="text-sm text-slate-500 lg:col-span-3">Extracting job requirements…</p>}
+      {extractionStatus === 'FAILED' && <div className="lg:col-span-3"><ErrorNote message="Job requirement extraction failed." /></div>}
       <div className="space-y-4 lg:col-span-2">
         <Card>
           <div className="flex items-start justify-between">
@@ -157,6 +161,7 @@ function TailorCard({ jobId }: { jobId: number }) {
   const requestTailoring = useRequestTailoring(jobId)
   const [variantId, setVariantId] = useState<number>()
   const variant = useVariant(variantId, { poll: true })
+  const download = useDownloadVariant(variantId)
 
   const status = variant.data?.claimGuardStatus
 
@@ -164,10 +169,7 @@ function TailorCard({ jobId }: { jobId: number }) {
     <Card>
       <h2 className="mb-3 text-base font-semibold">Tailor resume</h2>
       <Button
-        onClick={async () => {
-          const v = await requestTailoring.mutateAsync()
-          setVariantId(v.id)
-        }}
+        onClick={() => requestTailoring.mutate(undefined, { onSuccess: (v) => setVariantId(v.id) })}
         disabled={requestTailoring.isPending || (variantId !== undefined && status === 'PENDING')}
       >
         {requestTailoring.isPending ? <Spinner /> : 'Generate tailored resume'}
@@ -178,12 +180,19 @@ function TailorCard({ jobId }: { jobId: number }) {
         <div className="mt-3 space-y-2 text-sm">
           {status === 'PENDING' && (
             <div className="flex items-center gap-2 text-slate-500">
-              <Spinner /> Claude is tailoring — this can take up to a minute.
+              <Spinner /> Tailoring your resume…
             </div>
           )}
           {status === 'PASSED' && (
             <div className="space-y-2">
-              <Badge tone="PASSED">Claim guard passed</Badge>
+              <Badge tone="PASSED">Skill claim check passed</Badge>
+              {variant.data?.downloadable && (
+                <Button variant="secondary" disabled={download.isPending}
+                  onClick={() => download.mutate(undefined, { onSuccess: ({ url }) => window.location.assign(url) })}>
+                  Download DOCX
+                </Button>
+              )}
+              {download.error && <ErrorNote message={download.error.message} />}
               {(variant.data?.diffJson.edits as { section: string; original: string; revised: string; rationale: string }[] | undefined)?.map(
                 (edit, i) => (
                   <div key={i} className="rounded-md border border-slate-200 p-2 text-xs dark:border-slate-800">
@@ -204,6 +213,10 @@ function TailorCard({ jobId }: { jobId: number }) {
               </p>
             </div>
           )}
+          {status === 'FAILED' && (
+            <ErrorNote message={String(variant.data?.diffJson.failure ?? 'Tailoring failed. Try again.')} />
+          )}
+          {variant.error && <ErrorNote message={variant.error.message} />}
         </div>
       )}
     </Card>

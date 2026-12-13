@@ -49,7 +49,7 @@ public final class JobDtos {
     }
 
     public record JobDetail(JobSummary summary, EmploymentType employmentType, Short minYoe, Short maxYoe,
-                            String jdRaw, boolean open, List<SkillView> skills) {
+                            String jdRaw, boolean open, List<SkillView> skills, String extractionStatus) {
     }
 
     /** {@code created} is false when an identical JD already existed for the company and that job was returned. */

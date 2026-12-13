@@ -40,7 +40,7 @@ public class ApplicationService {
                 && application.getStatus() != ApplicationStatus.APPLIED;
         application.setStatus(request.status());
         if (request.variantId() != null) {
-            application.setVariant(resumeVariants.findById(request.variantId())
+            application.setVariant(resumeVariants.findByIdAndMasterUserIdAndJobId(request.variantId(), userId, jobId)
                     .orElseThrow(() -> new EntityNotFoundException("Resume variant " + request.variantId() + " not found")));
         }
         if (request.notes() != null) {

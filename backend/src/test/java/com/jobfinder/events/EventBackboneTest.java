@@ -47,12 +47,17 @@ import static org.awaitility.Awaitility.await;
  * dead-lettered without blocking its partition; a duplicate delivery yields exactly one job row.
  */
 @SpringBootTest(properties = {
+        "spring.kafka.listener.auto-startup=true",
         "jobfit.kafka.retry.initial-delay-ms=200",
         "jobfit.kafka.retry.multiplier=2",
         "jobfit.kafka.retry.max-delay-ms=1000",
         "jobfit.outbox.relay.poll-interval-ms=100"})
 @Import(TestcontainersConfiguration.class)
 class EventBackboneTest {
+    @org.junit.jupiter.api.AfterAll
+    static void stopKafkaListeners(@Autowired org.springframework.kafka.config.KafkaListenerEndpointRegistry listeners) {
+        listeners.stop();
+    }
 
     private static final Duration TIMEOUT = Duration.ofSeconds(60);
 

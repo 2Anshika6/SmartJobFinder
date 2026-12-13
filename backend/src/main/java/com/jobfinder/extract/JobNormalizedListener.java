@@ -54,6 +54,11 @@ public class JobNormalizedListener {
 
     @DltHandler
     public void onDeadLetter(ConsumerRecord<String, String> record) {
+        try {
+            extractionService.markFailed(parser.parse(record.value(), JobNormalized.TYPE, JobNormalized.class));
+        } catch (InvalidEventException e) {
+            log.warn("Could not associate malformed extraction event with a job");
+        }
         log.error("Dead-lettered {}-{}@{} key={} error={}", record.topic(), record.partition(), record.offset(),
                 record.key(), header(record, KafkaHeaders.EXCEPTION_MESSAGE, KafkaHeaders.DLT_EXCEPTION_MESSAGE));
     }

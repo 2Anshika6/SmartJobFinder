@@ -107,6 +107,9 @@ jobfit:
     # No default: an unset JWT_SECRET fails startup loudly instead of signing tokens with a guessable key.
     secret: ${JWT_SECRET}
     expiry: ${JWT_EXPIRY:7d}
+    # Empty disables "Sign in with Google" (POST /api/auth/google refuses every token) rather than
+    # accepting one signed for someone else's app.
+    google-client-id: ${GOOGLE_CLIENT_ID:}
   tracker:
     # Read-only input. The importer copies it to a temp file first and never writes to it.
     path: ${JOBFIT_TRACKER_PATH:${user.home}/Desktop/job_search_tracker.xlsx}
@@ -127,6 +130,7 @@ jobfit:
     ttl: 10m
   ai-service:
     base-url: ${AI_SERVICE_URL:http://localhost:8000}
+    service-token: ${AI_SERVICE_TOKEN:}
   s3:
     bucket: ${S3_BUCKET:jobfit-resumes-dev}
     region: ${AWS_REGION:ap-south-1}

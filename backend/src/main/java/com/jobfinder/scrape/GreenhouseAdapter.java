@@ -35,6 +35,11 @@ public class GreenhouseAdapter implements JobSourceAdapter {
     }
 
     @Override
+    public boolean returnsCompleteBoard() {
+        return true;
+    }
+
+    @Override
     public List<RawJob> fetch(CareerSource source) {
         // Not inside the try/catch below: a failed fetch (network error, non-2xx) must propagate so the
         // caller's circuit breaker sees it. Only the parsing that follows is defensively swallowed.
@@ -46,7 +51,11 @@ public class GreenhouseAdapter implements JobSourceAdapter {
         List<RawJob> jobs = new ArrayList<>();
         try {
             JsonNode root = objectMapper.readTree(fetched.body());
-            for (JsonNode job : root.path("jobs")) {
+            JsonNode postings = root.path("jobs");
+            if (!postings.isArray()) {
+                throw new IllegalArgumentException("Invalid Greenhouse board response");
+            }
+            for (JsonNode job : postings) {
                 String locationName = job.path("location").path("name").asText(null);
                 jobs.add(new RawJob(
                         job.path("id").asText(null),
@@ -60,6 +69,7 @@ public class GreenhouseAdapter implements JobSourceAdapter {
             }
         } catch (Exception e) {
             log.warn("Greenhouse response parsing failed for {}: {}", source.getBoardToken(), e.toString());
+            throw new ScrapeFetchException("Greenhouse", source.getBoardToken(), null);
         }
         return jobs;
     }

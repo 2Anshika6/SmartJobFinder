@@ -55,17 +55,10 @@ public class JobController {
         return jobUrlImportService.fetchPreview(request.url());
     }
 
-    /** 201 when a new job was stored, 200 when the same JD already existed for that company. A newly stored job
-     *  is extracted synchronously (skills, fit score) so it's immediately useful — unlike the bulk scrape
-     *  pipeline, this is one job at a time, so waiting a few seconds for the ai-service call is acceptable. */
+    /** Returns 201 for a new job and 200 for a duplicate. Extraction runs from the persisted outbox event. */
     @PostMapping
     public ResponseEntity<JobDetail> addJob(@Valid @RequestBody CreateJobRequest request) {
         var result = jobService.createManual(request);
-        if (!result.created()) {
-            return ResponseEntity.ok(result.job());
-        }
-        Long jobId = result.job().summary().id();
-        jobService.extractSkillsFor(jobId);
-        return ResponseEntity.status(HttpStatus.CREATED).body(jobService.get(jobId).orElseThrow());
+        return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(result.job());
     }
 }

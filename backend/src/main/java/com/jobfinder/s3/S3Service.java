@@ -31,13 +31,30 @@ public class S3Service {
         return new Uploaded(properties.bucket(), key, response.versionId());
     }
 
+    public void deleteAbandonedUpload(String key) {
+        // Each pending upload uses a unique key. Delete exact versions so versioned buckets reclaim the bytes.
+        for (var page : s3.listObjectVersionsPaginator(request -> request.bucket(properties.bucket()).prefix(key))) {
+            page.versions().stream().filter(version -> key.equals(version.key())).forEach(version ->
+                    s3.deleteObject(request -> request.bucket(properties.bucket()).key(key)
+                            .versionId(version.versionId())));
+        }
+    }
+
     /** A short-lived GET the ai-service can fetch the object with, without ever holding an AWS credential. */
     public String presignedGetUrl(String key, String versionId) {
-        var getRequest = GetObjectRequest.builder()
+        return signGet(GetObjectRequest.builder().bucket(properties.bucket()).key(key).versionId(versionId).build());
+    }
+
+    public String presignedDownloadUrl(String key, String versionId, String filename) {
+        return signGet(GetObjectRequest.builder()
                 .bucket(properties.bucket())
                 .key(key)
                 .versionId(versionId)
-                .build();
+                .responseContentDisposition("attachment; filename=\"" + filename + "\"")
+                .build());
+    }
+
+    private String signGet(GetObjectRequest getRequest) {
         var presignRequest = GetObjectPresignRequest.builder()
                 .signatureDuration(properties.presignExpiry())
                 .getObjectRequest(getRequest)

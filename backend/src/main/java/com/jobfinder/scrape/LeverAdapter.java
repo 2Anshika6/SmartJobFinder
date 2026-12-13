@@ -31,6 +31,11 @@ public class LeverAdapter implements JobSourceAdapter {
     }
 
     @Override
+    public boolean returnsCompleteBoard() {
+        return true;
+    }
+
+    @Override
     public List<RawJob> fetch(CareerSource source) {
         // Not inside the try/catch below: a failed fetch must propagate so the caller's circuit breaker sees it.
         Fetched fetched = http.get(URI.create(source.getApiEndpoint()), Kind.VENDOR_API).orElse(null);
@@ -42,7 +47,7 @@ public class LeverAdapter implements JobSourceAdapter {
         try {
             JsonNode root = objectMapper.readTree(fetched.body());
             if (!root.isArray()) {
-                return jobs;
+                throw new IllegalArgumentException("Invalid Lever board response");
             }
             for (JsonNode job : root) {
                 JsonNode categories = job.path("categories");
@@ -61,6 +66,7 @@ public class LeverAdapter implements JobSourceAdapter {
             }
         } catch (Exception e) {
             log.warn("Lever response parsing failed for {}: {}", source.getBoardToken(), e.toString());
+            throw new ScrapeFetchException("Lever", source.getBoardToken(), null);
         }
         return jobs;
     }

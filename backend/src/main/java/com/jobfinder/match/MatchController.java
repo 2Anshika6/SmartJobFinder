@@ -29,7 +29,8 @@ public class MatchController {
     @GetMapping("/api/matches")
     @Transactional(readOnly = true)
     public List<MatchView> list() {
-        return jobMatches.findByUserIdOrderByFitScoreDesc(currentUser.id()).stream().map(MatchView::from).toList();
+        return jobMatches.findByUserIdAndScorerVersionAndJobOpenTrueOrderByFitScoreDesc(
+                currentUser.id(), FitScorer.VERSION).stream().map(MatchView::from).toList();
     }
 
     @GetMapping("/api/matches/{jobId}")
@@ -48,8 +49,9 @@ public class MatchController {
     public List<SkillGapEntry> skillGap(@RequestParam(defaultValue = "20") int limit) {
         return jdbc.sql("""
                         SELECT skill, count(*) AS job_count
-                        FROM job_match jm, unnest(jm.missing_skills) AS skill
-                        WHERE jm.user_id = :userId AND jm.scorer_version = :scorerVersion
+                        FROM job_match jm JOIN job j ON j.id = jm.job_id
+                        CROSS JOIN LATERAL unnest(jm.missing_skills) AS skill
+                        WHERE jm.user_id = :userId AND jm.scorer_version = :scorerVersion AND j.is_open
                         GROUP BY skill
                         ORDER BY job_count DESC, skill ASC
                         LIMIT :limit

@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useLogin } from '../api/hooks'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/auth'
 import { Button, Card, ErrorNote, Spinner } from '../components/ui'
+import { GoogleSignInButton } from '../components/GoogleSignInButton'
 
 export function LoginPage() {
   const { setSession } = useAuth()
@@ -11,11 +12,12 @@ export function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
 
-  const onSubmit = async (e: React.FormEvent) => {
+  const onSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    const result = await login.mutateAsync({ email, password })
-    setSession(result.token, result.profile)
-    navigate('/jobs')
+    login.mutate({ email, password }, { onSuccess: (result) => {
+      setSession(result.token, result.profile)
+      navigate('/jobs')
+    } })
   }
 
   return (
@@ -49,6 +51,17 @@ export function LoginPage() {
           </Button>
         </form>
         {login.isError && <div className="mt-3"><ErrorNote message={login.error.message} /></div>}
+        <div className="my-4 flex items-center gap-2 text-xs text-slate-400">
+          <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+          or
+          <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+        </div>
+        <GoogleSignInButton
+          onSignedIn={(token, profile) => {
+            setSession(token, profile)
+            navigate('/jobs')
+          }}
+        />
         <p className="mt-4 text-center text-sm text-slate-500">
           No account?{' '}
           <Link to="/register" className="underline">

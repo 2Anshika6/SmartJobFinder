@@ -12,6 +12,7 @@ public record ExtractionResponse(
         List<SkillHit> skills,
         List<String> responsibilities,
         boolean llmUsed,
+        boolean degraded,
         int promptVersion) {
 
     public record SkillHit(

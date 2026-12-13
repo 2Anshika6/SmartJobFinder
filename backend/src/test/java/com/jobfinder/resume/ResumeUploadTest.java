@@ -63,6 +63,10 @@ class ResumeUploadTest {
     @Autowired ResumeService resumeService;
     @Autowired UserProfileService profileService;
     @Autowired UserProfileRepository profiles;
+    @Autowired PendingResumeUploads pending;
+    @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    @Autowired software.amazon.awssdk.services.s3.S3Client storage;
+    @Autowired com.jobfinder.s3.S3Properties s3Properties;
 
     @Test
     void uploadsParsesSeedsSkillsAndIsIdempotentOnContent() throws Exception {
@@ -96,10 +100,35 @@ class ResumeUploadTest {
         assertThatThrownBy(() -> resumeService.upload(userId, file)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void failedParseLeavesARecoverableUploadAndPurgeRemovesItsObject() {
+        Long userId = ProfileTestSupport.create(profiles, "Upload Cleanup User").getId();
+        var file = new MockMultipartFile("file", "broken.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> resumeService.upload(userId, file))
+                .isInstanceOf(org.springframework.web.client.HttpClientErrorException.class);
+        assertThat(resumeService.latest(userId)).isEmpty();
+        String key = jdbc.sql("SELECT object_key FROM pending_resume_upload WHERE object_key LIKE :prefix")
+                .param("prefix", "master/" + userId + "/%").query(String.class).single();
+        storage.headObject(request -> request.bucket(s3Properties.bucket()).key(key));
+        jdbc.sql("UPDATE pending_resume_upload SET expires_at = now() WHERE object_key = :key")
+                .param("key", key).update();
+        pending.purgeAbandoned();
+        assertThatThrownBy(() -> storage.headObject(request -> request.bucket(s3Properties.bucket()).key(key)))
+                .isInstanceOf(software.amazon.awssdk.services.s3.model.S3Exception.class);
+        assertThat(jdbc.sql("SELECT object_key FROM pending_resume_upload WHERE object_key = :key")
+                .param("key", key).query(String.class).optional()).isEmpty();
+    }
+
     private static void handleParse(HttpExchange ex) throws IOException {
         PARSE_CALLS.incrementAndGet();
         try (var in = ex.getRequestBody()) {
-            in.readAllBytes();
+            if (new String(in.readAllBytes(), StandardCharsets.UTF_8).contains("broken.docx")) {
+                ex.sendResponseHeaders(422, -1);
+                ex.close();
+                return;
+            }
         }
         String body = """
                 {"contact": {"email": "jane@example.com", "phone": null, "linkedin": null, "github": null},

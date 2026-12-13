@@ -8,6 +8,8 @@ import com.jobfinder.pipeline.PipelineRunStatus;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import com.jobfinder.profile.ProfileTestSupport;
+import com.jobfinder.profile.UserProfileRepository;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -54,10 +56,18 @@ class TrackerIngestApiTest {
     @Autowired PipelineRunRepository runs;
     @Autowired JwtService jwt;
 
+    @Autowired UserProfileRepository operatorProfiles;
+    private Long operatorId;
+
+    @org.junit.jupiter.api.BeforeEach
+    void createCatalogOperator() {
+        operatorId = ProfileTestSupport.operatorId(operatorProfiles);
+    }
+
     @Test
     @Order(1)
     void firstImportCreatesEveryCompany() throws Exception {
-        mvc.perform(post("/api/ingest/tracker").with(authAs(jwt, 1L)))
+        mvc.perform(post("/api/ingest/tracker").with(authAs(jwt, operatorId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rowsRead").value(3))
                 .andExpect(jsonPath("$.created").value(3))
@@ -73,7 +83,7 @@ class TrackerIngestApiTest {
     @Test
     @Order(2)
     void secondImportOfTheSameFileIsANoOp() throws Exception {
-        mvc.perform(post("/api/ingest/tracker").with(authAs(jwt, 1L)))
+        mvc.perform(post("/api/ingest/tracker").with(authAs(jwt, operatorId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.created").value(0))
                 .andExpect(jsonPath("$.updated").value(0))
@@ -95,7 +105,7 @@ class TrackerIngestApiTest {
 
         mvc.perform(multipart("/api/ingest/tracker").file(new MockMultipartFile("file", "tracker.xlsx",
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", edited))
-                        .with(authAs(jwt, 1L)))
+                        .with(authAs(jwt, operatorId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.created").value(1))
                 .andExpect(jsonPath("$.updated").value(1))
@@ -110,7 +120,7 @@ class TrackerIngestApiTest {
     void garbageUploadIs400AndRecordedAsFailedRun() throws Exception {
         mvc.perform(multipart("/api/ingest/tracker")
                         .file(new MockMultipartFile("file", "tracker.xlsx", "application/octet-stream", "nope".getBytes()))
-                        .with(authAs(jwt, 1L)))
+                        .with(authAs(jwt, operatorId)))
                 .andExpect(status().isBadRequest());
 
         assertThat(runs.findTop20ByOrderByStartedAtDesc().get(0).getStatus()).isEqualTo(PipelineRunStatus.FAILED);

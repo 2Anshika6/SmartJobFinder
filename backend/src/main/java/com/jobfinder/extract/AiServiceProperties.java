@@ -14,5 +14,6 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "jobfit.ai-service")
 public record AiServiceProperties(
         @DefaultValue("http://localhost:8000") URI baseUrl,
-        @DefaultValue("90s") Duration requestTimeout) {
+        @DefaultValue("90s") Duration requestTimeout,
+        @DefaultValue("") String serviceToken) {
 }

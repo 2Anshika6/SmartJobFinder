@@ -67,11 +67,14 @@ public class MatchingService {
                 .orElseThrow(() -> new InvalidEventException("Unknown user " + userId));
         TextOverlapScorer.Corpus corpus = buildCorpus();
         List<Job> jobs = jobRepository.findByOpenTrueOrderByLastSeenAtDesc();
+        int scored = 0;
         for (Job job : jobs) {
             List<JobTech> skills = jobTechRepository.findByJobIdOrderByRequirementAscSkillAsc(job.getId());
-            computeAndSave(job, skills, user, corpus);
+            if (computeAndSave(job, skills, user, corpus)) {
+                scored++;
+            }
         }
-        return jobs.size();
+        return scored;
     }
 
     private TextOverlapScorer.Corpus buildCorpus() {
@@ -81,25 +84,33 @@ public class MatchingService {
         return overlapScorer.buildCorpus(documents);
     }
 
-    private void computeAndSave(Job job, List<JobTech> skills, UserProfile user, TextOverlapScorer.Corpus corpus) {
+    private boolean computeAndSave(Job job, List<JobTech> skills, UserProfile user, TextOverlapScorer.Corpus corpus) {
         List<UserSkill> userSkills = userSkillRepository.findByUserId(user.getId());
         List<String> bullets = latestResumeBullets(user.getId());
         FitScorer.Result result = fitScorer.score(job, skills, user, userSkills, bullets, corpus);
 
         try {
-            tx.executeWithoutResult(status -> {
+            return Boolean.TRUE.equals(tx.execute(status -> {
+                Job current = jobRepository.findLockedById(job.getId()).orElse(null);
+                if (current == null || !current.isOpen() || !current.getJdHash().equals(job.getJdHash())
+                        || "PENDING".equals(current.getJdExtractionMode())
+                        || "FAILED".equals(current.getJdExtractionMode())) {
+                    return false;
+                }
                 save(job, user, result);
                 // Same transaction as the save (the outbox pattern requires that), so both roll back together
                 // if the save below loses a unique-constraint race.
                 outbox.enqueue(Topics.MATCH_COMPUTED, String.valueOf(job.getId()), "job_match",
                         job.getId() + ":" + user.getId(), MatchComputed.TYPE,
                         new MatchComputed(job.getId(), user.getId(), result.fitScore(), result.recommendation()));
-            });
+                return true;
+            }));
         } catch (DataIntegrityViolationException e) {
             // Lost a race with a concurrent recompute of the same (job, user, scorer_version) — the other write
             // already has a fresh score for the same deterministic inputs and its own outbox enqueue, so there
             // is nothing left to reconcile here.
             log.debug("Concurrent recompute already wrote job_match for job {} user {}", job.getId(), user.getId());
+            return false;
         }
     }
 

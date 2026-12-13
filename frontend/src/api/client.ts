@@ -3,6 +3,7 @@
  *  everywhere instead of being re-implemented per hook. */
 
 const TOKEN_KEY = 'jobfit.token'
+export const SESSION_EXPIRED_EVENT = 'jobfit:session-expired'
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY)
@@ -31,13 +32,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   const response = await fetch(`/api${path}`, { ...init, headers })
 
-  if (response.status === 401) {
-    // The token is missing, expired, or was never valid — nothing recoverable client-side. Clear it and send
-    // the user back to log in, rather than letting every caller handle this the same way independently.
-    setToken(null)
-    if (!window.location.pathname.startsWith('/login')) {
-      window.location.assign('/login')
-    }
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    if (getToken() === token) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
     throw new ApiError(401, 'Session expired — please log in again.')
   }
   if (!response.ok) {

@@ -34,9 +34,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Phase 6: extraction against a local fake of the ai-service /extract endpoint. Proves ai-service ->
  * job_tech / job.min_yoe -> outbox (jd.extracted), the claim guard (a hallucinated skill whose quote isn't in
- * the JD is dropped even though the ai-service already filters — defense in depth), and the Redis cache (a
+ * the JD is dropped even though the ai-service already filters â€” defense in depth), and the Redis cache (a
  * second extraction of the same content never calls the server again). The Kafka-consuming half of the chain
- * (jobs.normalized -> JobNormalizedListener -> here) is exercised generically by EventBackboneTest instead —
+ * (jobs.normalized -> JobNormalizedListener -> here) is exercised generically by EventBackboneTest instead â€”
  * see the comment above {@link #job} for why a live round trip isn't repeated in this class.
  */
 @SpringBootTest
@@ -72,6 +72,7 @@ class JdExtractionTest {
     @Autowired JobTechRepository jobTechRepository;
     @Autowired StringRedisTemplate redis;
     @Autowired TransactionTemplate tx;
+    @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     @Test
     void extractsPersistsAndCaches() throws Exception {
@@ -91,12 +92,28 @@ class JdExtractionTest {
         assertThat(reloaded.getMaxYoe()).isEqualTo((short) 5);
 
         assertThat(EXTRACT_CALLS.get()).isEqualTo(callsBefore + 1);
-        assertThat(redis.opsForValue().get("jd:extract:" + job.getJdHash() + ":1")).isNotNull();
+        assertThat(redis.opsForValue().get("jd:extract:v2:" + job.getJdHash() + ":1")).isNotNull();
 
         // Same content again (a re-scrape that found the identical JD): served from cache, server not hit again.
         extractionService.extract(new JobNormalized(job.getId(), job.getCompany().getId(), job.getJdHash()));
         assertThat(EXTRACT_CALLS.get()).isEqualTo(callsBefore + 1);
         assertThat(jobTechRepository.findByJobIdOrderByRequirementAscSkillAsc(job.getId())).hasSize(2); // not duplicated
+    }
+
+    @Test
+    void degradedExtractionGetsAShortCacheAndDurableRetry() {
+        Job job = job("Temporary degraded fixture: Java and Kafka " + UUID.randomUUID());
+        extractionService.extract(new JobNormalized(job.getId(), job.getCompany().getId(), job.getJdHash()));
+        Job result = jobs.findById(job.getId()).orElseThrow();
+        assertThat(result.getJdExtractionMode()).isEqualTo("DEGRADED");
+        assertThat(result.getJdExtractionRetryAt()).isAfter(java.time.Instant.now());
+        assertThat(redis.getExpire("jd:extract:v2:" + job.getJdHash() + ":1")).isBetween(1L, 300L);
+
+        jdbc.sql("UPDATE job SET jd_extraction_retry_at = now() WHERE id = :id")
+                .param("id", job.getId()).update();
+        extractionService.retryDegradedExtractions();
+        assertThat(jdbc.sql("SELECT count(*) FROM outbox WHERE event_key = :key AND topic = 'jobs.normalized'")
+                .param("key", job.getId().toString()).query(Long.class).single()).isPositive();
     }
 
     // A live jobs.normalized -> Kafka -> JobNormalizedListener round trip used to be tested here too. Dropped:
@@ -127,8 +144,9 @@ class JdExtractionTest {
      *  hallucinated Rust claim whose evidence_span is never in the request body, to prove the claim guard. */
     private static void handleExtract(HttpExchange ex) throws IOException {
         EXTRACT_CALLS.incrementAndGet();
+        String request;
         try (var in = ex.getRequestBody()) {
-            in.readAllBytes();
+            request = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
         String body = """
                 {"minYoe": 3, "maxYoe": 5, "llmUsed": true, "promptVersion": 1,
@@ -142,6 +160,9 @@ class JdExtractionTest {
                     "evidenceSpan": "deep Rust expertise", "source": "LLM"}
                  ]}
                 """;
+        if (request.contains("Temporary degraded fixture")) {
+            body = body.replace("\"llmUsed\": true", "\"llmUsed\": false, \"degraded\": true");
+        }
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().add("Content-Type", "application/json");
         ex.sendResponseHeaders(200, bytes.length);

@@ -16,11 +16,15 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> 
      * different rows instead of waiting on, or double-sending, the same ones. Must run inside a transaction.
      */
     @Query(value = """
-            SELECT * FROM outbox
-            WHERE published_at IS NULL
-            ORDER BY id
+            SELECT e.* FROM outbox e
+            WHERE e.published_at IS NULL AND NOT EXISTS (
+                SELECT 1 FROM outbox earlier
+                WHERE earlier.published_at IS NULL AND earlier.id < e.id
+                  AND earlier.topic = e.topic AND earlier.event_key = e.event_key
+            )
+            ORDER BY e.id
             LIMIT :limit
-            FOR UPDATE SKIP LOCKED
+            FOR UPDATE OF e SKIP LOCKED
             """, nativeQuery = true)
     List<OutboxEvent> lockUnpublishedBatch(@Param("limit") int limit);
 

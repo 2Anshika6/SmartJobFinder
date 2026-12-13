@@ -20,6 +20,9 @@ import httpx
 from pydantic import Field
 
 from app.extract import CamelModel, deterministic_extract
+from app.settings import settings
+
+MAX_RESUME_BYTES = 5 * 1024 * 1024
 
 CANONICAL_SECTIONS: dict[str, list[str]] = {
     "Summary": ["summary", "objective", "profile", "about"],
@@ -68,10 +71,40 @@ class ParseUrlRequest(CamelModel):
 
 
 def download(url: str) -> tuple[bytes, str | None]:
-    """The only network call in this module — isolated so tests can monkeypatch it instead of hitting S3."""
-    response = httpx.get(url, timeout=30.0, follow_redirects=True)
-    response.raise_for_status()
-    return response.content, response.headers.get("content-type")
+    """Fetch a signed object from the configured storage origin within the resume size limit."""
+    try:
+        target = httpx.URL(url)
+    except httpx.InvalidURL as e:
+        raise ValueError("Invalid resume URL") from e
+    if settings.s3_endpoint:
+        origin = httpx.URL(settings.s3_endpoint)
+        path_prefix = f"{origin.path.rstrip('/')}/{settings.s3_bucket}/"
+    else:
+        s3_host = f"s3.{settings.aws_region}.amazonaws.com"
+        hosts = {s3_host, "s3.amazonaws.com"} if settings.aws_region == "us-east-1" else {s3_host}
+        if target.host in hosts:
+            origin = httpx.URL(f"https://{target.host}")
+            path_prefix = f"/{settings.s3_bucket}/"
+        else:
+            origin = httpx.URL(f"https://{settings.s3_bucket}.{s3_host}")
+            if settings.aws_region == "us-east-1" and target.host == f"{settings.s3_bucket}.s3.amazonaws.com":
+                origin = httpx.URL(f"https://{target.host}")
+            path_prefix = "/"
+    if (
+        (target.scheme, target.host, target.port) != (origin.scheme, origin.host, origin.port)
+        or target.userinfo
+        or not target.path.startswith(path_prefix)
+        or not target.params.get("X-Amz-Signature")
+    ):
+        raise ValueError("Resume URL must be a signed URL for the configured object store")
+    data = bytearray()
+    with httpx.stream("GET", target, timeout=30.0, follow_redirects=False, trust_env=False) as response:
+        response.raise_for_status()
+        for chunk in response.iter_bytes(chunk_size=64 * 1024):
+            if len(data) + len(chunk) > MAX_RESUME_BYTES:
+                raise ValueError("Resume exceeds the maximum download size")
+            data.extend(chunk)
+        return bytes(data), response.headers.get("content-type")
 
 
 def extract_text_from_pdf(data: bytes) -> str:

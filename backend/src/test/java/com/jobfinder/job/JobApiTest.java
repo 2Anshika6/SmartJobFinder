@@ -7,6 +7,8 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import com.jobfinder.profile.ProfileTestSupport;
+import com.jobfinder.profile.UserProfileRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -61,6 +63,29 @@ class JobApiTest {
     @Autowired
     JwtService jwt;
 
+    @Autowired UserProfileRepository operatorProfiles;
+    private Long operatorId;
+
+    @org.junit.jupiter.api.BeforeEach
+    void createCatalogOperator() {
+        operatorId = ProfileTestSupport.operatorId(operatorProfiles);
+    }
+
+    @Test
+    void normalUsersCanReadCatalogButCannotOperateIt() throws Exception {
+        Long userId = ProfileTestSupport.create(operatorProfiles, "Catalog Reader").getId();
+        mvc.perform(get("/api/companies").with(authAs(jwt, userId))).andExpect(status().isOk());
+        for (String path : java.util.List.of("/api/companies", "/api/jobs", "/api/jobs/fetch-preview",
+                "/api/ingest/tracker", "/api/career-sources/resolve", "/api/scrape")) {
+            mvc.perform(post(path).with(authAs(jwt, userId)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.detail").value("You cannot perform this action"));
+        }
+        mvc.perform(post("/api/scrape"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value("Missing or invalid token"));
+    }
+
     @Test
     void addingTheSameJobTwiceReturnsTheExistingJob() throws Exception {
         long companyId = createCompany("Initech");
@@ -69,29 +94,29 @@ class JobApiTest {
                  "jdRaw": "We need Spring Boot and PostgreSQL.", "minYoe": 2, "maxYoe": 5}
                 """.formatted(companyId);
 
-        String first = mvc.perform(post("/api/jobs").with(authAs(jwt, 1L))
+        String first = mvc.perform(post("/api/jobs").with(authAs(jwt, operatorId))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.summary.companyName").value("Initech"))
                 .andReturn().getResponse().getContentAsString();
         Integer jobId = JsonPath.read(first, "$.summary.id");
 
-        mvc.perform(post("/api/jobs").with(authAs(jwt, 1L)).contentType(MediaType.APPLICATION_JSON).content(body))
+        mvc.perform(post("/api/jobs").with(authAs(jwt, operatorId)).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.summary.id").value(jobId));
 
-        mvc.perform(get("/api/jobs/{id}", jobId).with(authAs(jwt, 1L)))
+        mvc.perform(get("/api/jobs/{id}", jobId).with(authAs(jwt, operatorId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.summary.remoteType").value("HYBRID"));
     }
 
     @Test
     void unknownCompanyIs404AndInvalidBodyIs400() throws Exception {
-        mvc.perform(post("/api/jobs").with(authAs(jwt, 1L)).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/jobs").with(authAs(jwt, operatorId)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"companyId\": 999999, \"title\": \"X\", \"jdRaw\": \"Y\"}"))
                 .andExpect(status().isNotFound());
 
-        mvc.perform(post("/api/jobs").with(authAs(jwt, 1L)).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/jobs").with(authAs(jwt, operatorId)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\": \"\"}"))
                 .andExpect(status().isBadRequest());
     }
@@ -99,13 +124,13 @@ class JobApiTest {
     @Test
     void duplicateCompanyNameIs409() throws Exception {
         createCompany("Umbrella");
-        mvc.perform(post("/api/companies").with(authAs(jwt, 1L)).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/companies").with(authAs(jwt, operatorId)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"Umbrella\"}"))
                 .andExpect(status().isConflict());
     }
 
     private long createCompany(String name) throws Exception {
-        String response = mvc.perform(post("/api/companies").with(authAs(jwt, 1L)).contentType(MediaType.APPLICATION_JSON)
+        String response = mvc.perform(post("/api/companies").with(authAs(jwt, operatorId)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"" + name + "\"}"))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();

@@ -39,6 +39,9 @@ public class AiServiceClient {
                 // Carries the current pipeline run's correlation id (set into MDC by RunIdPropagationConfig's
                 // listener interceptor) into the ai-service's own logs, so one runId traces the whole pipeline.
                 .requestInterceptor((request, body, execution) -> {
+                    if (properties.serviceToken() != null && !properties.serviceToken().isBlank()) {
+                        request.getHeaders().set("X-JobFit-Service-Token", properties.serviceToken());
+                    }
                     String runId = MDC.get(Topics.MDC_RUN_ID);
                     if (runId != null) {
                         request.getHeaders().add("X-Run-Id", runId);

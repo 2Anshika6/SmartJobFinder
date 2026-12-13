@@ -66,6 +66,27 @@ Then on the box, edit `~/jobfit/infra/.env` and fill in every value under "Produ
 ones (`DB_PASSWORD`, `REDIS_PASSWORD`, `ANTHROPIC_API_KEY`, real `S3_BUCKET`/`AWS_REGION`). Leave `IMAGE_TAG`
 blank for now — CI fills it in on first deploy.
 
+Set `JWT_SECRET` and a separate `AI_SERVICE_TOKEN` before deploying. Generate each independently with
+`openssl rand -base64 48`. Set `GEMINI_API_KEY` to enable tailoring. Give the backend identity
+`s3:ListBucketVersions` on the resume bucket and `s3:DeleteObjectVersion` on the master-upload prefix so it
+can clear abandoned versions. Use private, versioned storage.
+
+Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, and any required `SMTP_USERNAME` and `SMTP_PASSWORD`
+before deploying email verification. Use an address your mail provider allows as the sender. The production
+Compose defaults use authenticated SMTP with STARTTLS. For a Gmail sender account that supports app passwords,
+use `smtp.gmail.com`, port `587`, the sender's Gmail address for the login and From address, and an app
+password stored in `SMTP_PASSWORD`. Gmail recipients can also receive codes sent by another SMTP provider.
+[Gmail SMTP settings](https://developers.google.com/workspace/gmail/imap/imap-smtp) and
+[Google app password requirements](https://support.google.com/accounts/answer/185833).
+
+New registrations must verify their address before receiving an application session. Existing accounts with
+passwords verify on their next sign-in. Already-issued sessions remain valid until they expire. Confirm
+delivery from the configured sender and verify a test registration before opening access.
+
+Copy the current production Compose file to the server when updating an existing installation. The image
+deployment workflow updates the image tag in the server's environment file and uses the Compose file already
+on that host.
+
 ```bash
 chmod 600 ~/jobfit/infra/.env
 ```
@@ -74,9 +95,8 @@ chmod 600 ~/jobfit/infra/.env
 
 - Add the domain to Cloudflare, point its nameservers there (your registrar's dashboard).
 - DNS record: `A  <subdomain or @>  <vps-ip>`, proxied (orange cloud) — this is what hides the origin IP.
-- **Cloudflare Access** (Zero Trust dashboard): one Access policy on this hostname, "Allow" rule with your
-  email only. This gates `/`, `/api/*`, and `/actuator/*` alike, since Caddy serves all three from one
-  origin (`infra/Caddyfile`) — you never had to build auth into Spring Boot for this.
+- **Cloudflare Access** (Zero Trust dashboard) can add an external gate to the hostname. Users still sign in to
+  JobFit, and Spring verifies account-level authorization.
   - If you later want Grafana Cloud or Uptime Kuma to reach `/actuator/prometheus` or `/actuator/health`
     without a human login, create an Access **service token** and use it (not your own login) from that
     tool's scrape/check config — the interactive login prompt only applies to browsers.
@@ -105,6 +125,27 @@ Push to `main` (or run the workflow manually from the Actions tab). The workflow
 
 Flyway runs your migrations on Spring Boot's startup — a schema change deploys itself along with the code
 that needs it, no separate migration step.
+
+Back up the database before an upgrade from V9 or earlier. The Flyway callback copies V9 applications and ATS
+scans to `legacy_v9_application` and `legacy_v9_ats_scan` before V10 runs. A later migration restores rows whose
+linked variant identifies their owner and job. Ownerless rows stay in those tables until an operator can verify
+their ownership. If V10 already ran before the archive callback was added, use a pre-V10 backup to recover
+deleted rows.
+
+To grant catalog permissions, have the user register, verify the identity separately, and set `is_operator` on
+that existing profile using a trusted database connection. The user should sign out and back in to refresh the
+catalog controls. The following statement grants catalog access to the matching account.
+
+```sql
+UPDATE user_profile SET is_operator = true
+WHERE lower(email) = lower('operator@example.com') AND email_verified_at IS NOT NULL
+RETURNING id, email;
+```
+
+For account recovery, verify identity before changing an email or replacing a password hash through
+trusted database administration. Case-collision migrations preserve the accounts and record original addresses
+in `account_email_collision`. Resolve each collision separately and reclaim an original address only after
+assigning it to the verified profile. Use a BCrypt hash generated for a new user-controlled password.
 
 Watch it land:
 

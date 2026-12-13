@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -55,6 +56,9 @@ public class ResumeTailorService {
         Job job = jobs.findById(jobId).orElseThrow(() -> new EntityNotFoundException("Job " + jobId + " not found"));
         ResumeMaster master = resumeMasters.findFirstByUserIdOrderByUploadedAtDesc(userId)
                 .orElseThrow(() -> new EntityNotFoundException("No resume uploaded for user " + userId));
+        if (!master.getS3Key().toLowerCase(Locale.ROOT).endsWith(".docx")) {
+            throw new IllegalArgumentException("Upload a DOCX master resume before requesting tailoring");
+        }
 
         ResumeVariant variant = new ResumeVariant();
         variant.setMaster(master);
@@ -73,27 +77,36 @@ public class ResumeTailorService {
 
     @Transactional
     public void processTailoring(Long variantId, Long jobId, Long userId) {
-        ResumeVariant variant = variants.findById(variantId)
+        ResumeVariant variant = variants.findLockedByIdAndMasterUserIdAndJobId(variantId, userId, jobId)
                 .orElseThrow(() -> new InvalidEventException("Unknown resume variant " + variantId));
-        Job job = jobs.findById(jobId).orElseThrow(() -> new InvalidEventException("Unknown job " + jobId));
+        if (variant.getClaimGuardStatus() != ClaimGuardStatus.PENDING) {
+            return;
+        }
+        Job job = variant.getJob();
         List<JobTech> skills = jobTech.findByJobIdOrderByRequirementAscSkillAsc(jobId);
         List<String> required = skills.stream().filter(s -> s.getRequirement() == RequirementLevel.REQUIRED)
                 .map(JobTech::getSkill).toList();
         List<String> preferred = skills.stream().filter(s -> s.getRequirement() == RequirementLevel.PREFERRED)
                 .map(JobTech::getSkill).toList();
-        List<String> approved = userSkills.findByUserId(userId).stream().map(UserSkill::getSkill).toList();
+        List<String> approved = userSkills.findByUserId(userId).stream()
+                .filter(skill -> skill.getProficiency() != null).map(UserSkill::getSkill).toList();
 
         ResumeMaster master = variant.getMaster();
         String presignedUrl = s3.presignedGetUrl(master.getS3Key(), master.getS3VersionId());
         TailorResponse response = aiServiceClient.tailorResume(job.getJdRaw(), presignedUrl, required, preferred, approved);
 
         ClaimGuardStatus status = ClaimGuardStatus.valueOf(response.claimGuardStatus());
+        if (status != ClaimGuardStatus.PASSED && status != ClaimGuardStatus.REJECTED
+                || status == ClaimGuardStatus.PASSED
+                && (response.tailoredDocxBase64() == null || response.tailoredDocxBase64().isBlank())) {
+            throw new IllegalStateException("Invalid tailoring result");
+        }
         variant.setModel(response.model());
         variant.setPromptVersion(String.valueOf(response.promptVersion()));
         variant.setClaimGuardStatus(status);
         variant.setDiffJson(diffOf(response));
 
-        if (status == ClaimGuardStatus.PASSED && response.tailoredDocxBase64() != null) {
+        if (status == ClaimGuardStatus.PASSED) {
             byte[] docxBytes = Base64.getDecoder().decode(response.tailoredDocxBase64());
             String key = "variants/%d/%d/%d.docx".formatted(userId, jobId, variantId);
             S3Service.Uploaded uploaded = s3.upload(key, docxBytes, TAILORED_CONTENT_TYPE);
@@ -104,14 +117,38 @@ public class ResumeTailorService {
         }
         variants.save(variant);
 
-        outbox.enqueue(Topics.RESUME_TAILOR_COMPLETED, String.valueOf(variantId), "resume_variant",
-                String.valueOf(variantId), ResumeTailorCompleted.TYPE,
-                new ResumeTailorCompleted(variantId, jobId, status));
+        enqueueCompletion(variant);
+    }
+
+    @Transactional
+    public void failTailoring(ResumeTailorRequested event) {
+        variants.findLockedByIdAndMasterUserIdAndJobId(event.variantId(), event.userId(), event.jobId())
+                .filter(variant -> variant.getClaimGuardStatus() == ClaimGuardStatus.PENDING)
+                .ifPresent(variant -> {
+                    variant.setClaimGuardStatus(ClaimGuardStatus.FAILED);
+                    variant.setDiffJson(Map.of("failure", "Tailoring failed after processing. You can try again."));
+                    enqueueCompletion(variant);
+                });
+    }
+
+    private void enqueueCompletion(ResumeVariant variant) {
+        Long id = variant.getId();
+        outbox.enqueue(Topics.RESUME_TAILOR_COMPLETED, String.valueOf(id), "resume_variant",
+                String.valueOf(id), ResumeTailorCompleted.TYPE,
+                new ResumeTailorCompleted(id, variant.getJob().getId(), variant.getClaimGuardStatus()));
     }
 
     @Transactional(readOnly = true)
-    public Optional<ResumeVariantView> get(Long variantId) {
-        return variants.findById(variantId).map(ResumeVariantView::from);
+    public String download(Long variantId, Long userId) {
+        ResumeVariant variant = variants.findByIdAndMasterUserId(variantId, userId)
+                .filter(v -> v.getClaimGuardStatus() == ClaimGuardStatus.PASSED && v.getS3Key() != null)
+                .orElseThrow(() -> new EntityNotFoundException("Tailored file unavailable for variant " + variantId));
+        return s3.presignedDownloadUrl(variant.getS3Key(), variant.getS3VersionId(), "resume-" + variantId + ".docx");
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<ResumeVariantView> get(Long variantId, Long userId) {
+        return variants.findByIdAndMasterUserId(variantId, userId).map(ResumeVariantView::from);
     }
 
     /** Everything but the file bytes — those live in S3, not duplicated into jsonb. */

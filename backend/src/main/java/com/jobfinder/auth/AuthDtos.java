@@ -23,4 +23,7 @@ public final class AuthDtos {
 
     public record AuthResponse(String token, ProfileView profile) {
     }
+
+    public record GoogleSignInRequest(@NotBlank String idToken) {
+    }
 }

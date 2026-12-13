@@ -40,11 +40,16 @@ public class WorkdayAdapter implements JobSourceAdapter {
 
     @Override
     public List<RawJob> fetch(CareerSource source) {
+        return fetchSnapshot(source).jobs();
+    }
+
+    @Override
+    public BoardSnapshot fetchSnapshot(CareerSource source) {
         List<RawJob> jobs = new ArrayList<>();
         String searchEndpoint = source.getApiEndpoint();
         if (searchEndpoint == null || !searchEndpoint.endsWith("/jobs")) {
             log.warn("Unexpected Workday api_endpoint shape for {}: {}", source.getBoardToken(), searchEndpoint);
-            return jobs;
+            throw new ScrapeFetchException("Workday", source.getBoardToken(), null);
         }
         String detailBase = searchEndpoint.substring(0, searchEndpoint.length() - "/jobs".length());
         URI endpointUri = URI.create(searchEndpoint);
@@ -53,6 +58,7 @@ public class WorkdayAdapter implements JobSourceAdapter {
         String site = tokenParts.length == 3 ? tokenParts[2] : null;
         try {
             int offset = 0;
+            int listed = 0;
             for (int page = 0; page < MAX_PAGES; page++) {
                 String body = "{\"appliedFacets\":{},\"limit\":%d,\"offset\":%d,\"searchText\":\"\"}"
                         .formatted(PAGE_SIZE, offset);
@@ -65,27 +71,33 @@ public class WorkdayAdapter implements JobSourceAdapter {
                         throw new ScrapeFetchException("Workday", source.getBoardToken(),
                                 fetched == null ? null : fetched.status());
                     }
-                    break;
+                    return new BoardSnapshot(jobs, false);
                 }
                 JsonNode root = objectMapper.readTree(fetched.body());
                 JsonNode postings = root.path("jobPostings");
-                if (!postings.isArray() || postings.isEmpty()) {
-                    break;
+                if (!postings.isArray()) {
+                    throw new IllegalArgumentException("Invalid Workday board response");
                 }
                 for (JsonNode posting : postings) {
                     fetchOne(detailBase, host, site, posting).ifPresent(jobs::add);
                 }
-                offset += PAGE_SIZE;
-                if (offset >= root.path("total").asInt(0)) {
-                    break;
+                listed += postings.size();
+                int total = root.path("total").asInt(-1);
+                if (listed == total) {
+                    return new BoardSnapshot(jobs, jobs.size() == listed);
                 }
+                if (postings.isEmpty()) {
+                    return new BoardSnapshot(jobs, false);
+                }
+                offset += PAGE_SIZE;
             }
         } catch (ScrapeFetchException e) {
             throw e;
         } catch (Exception e) {
             log.warn("Workday response parsing failed for {}: {}", source.getBoardToken(), e.toString());
+            throw new ScrapeFetchException("Workday", source.getBoardToken(), null);
         }
-        return jobs;
+        return new BoardSnapshot(jobs, false);
     }
 
     private java.util.Optional<RawJob> fetchOne(String detailBase, String host, String site, JsonNode posting) {

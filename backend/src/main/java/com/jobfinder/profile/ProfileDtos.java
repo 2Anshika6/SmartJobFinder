@@ -24,11 +24,11 @@ public final class ProfileDtos {
     }
 
     public record ProfileView(Long id, String name, String email, BigDecimal totalYoe, List<String> targetRoles,
-                              List<String> targetLocations) {
+                              List<String> targetLocations, boolean operator) {
 
         public static ProfileView from(UserProfile p) {
             return new ProfileView(p.getId(), p.getName(), p.getEmail(), p.getTotalYoe(), p.getTargetRoles(),
-                    p.getTargetLocations());
+                    p.getTargetLocations(), p.isOperator());
         }
     }
 

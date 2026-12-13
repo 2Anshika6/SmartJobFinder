@@ -11,10 +11,20 @@ import java.util.List;
  * is one new class registered here.
  */
 public interface JobSourceAdapter {
+    record BoardSnapshot(List<RawJob> jobs, boolean complete) {
+    }
 
     AtsVendor vendor();
 
-    /** Never throws for a remote failure (timeout, 4xx, unparsable body) — returns an empty list and lets the
-     *  caller record {@code consecutiveFailures}. Only bugs in this code should throw. */
+    /** Fetches the available postings; a failed fetch can throw to the scraper circuit breaker. */
     List<RawJob> fetch(CareerSource source);
+
+    /** True for feeds whose validated response represents the whole public board. */
+    default boolean returnsCompleteBoard() {
+        return false;
+    }
+
+    default BoardSnapshot fetchSnapshot(CareerSource source) {
+        return new BoardSnapshot(fetch(source), returnsCompleteBoard());
+    }
 }
